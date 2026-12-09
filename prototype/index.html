@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light"><title>МастерЧек — сценарии приложения</title>
+<style>
+:root{--ink:#102e27;--muted:#53675f;--brand:#087251;--dark:#102f28;--mint:#e2f0e8;--paper:#f7f5ef;--white:#fffefa;--line:#d8e1d8;--rust:#944c2c;--apricot:#f8e8d8;--gold:#e0b46f;--shadow:0 18px 48px #1a3b3025}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.42 Inter,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #3e9d79;outline-offset:3px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.icon{width:20px;height:20px;flex:none;display:inline-block;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.brandicon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--dark);color:#f4f0da;flex:none}
+.brandicon .icon{height:22px;width:22px}
+.top{min-height:68px;padding:0 3.4vw;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #dce1d5;background:#fbfaf5;position:relative;z-index:2}
+.brand{display:flex;align-items:center;gap:10px;font-weight:850;font-size:22px;letter-spacing:-.07em}
+.brand span:last-child small{display:block;font-size:8px;color:#607267;text-transform:uppercase;letter-spacing:.22em;margin-top:-1px}
+.top-right{display:flex;gap:15px;align-items:center}
+.demo{font-size:12px;color:#4f665b;display:inline-flex;align-items:center;gap:7px}
+.dot{width:7px;height:7px;border-radius:50%;background:#268763;display:inline-block;flex:none}
+.reset{border:1px solid #d2dbce;background:transparent;padding:8px 13px;border-radius:9px;font-size:12px;font-weight:750;display:flex;align-items:center;gap:7px}
+.reset .icon{width:15px;height:15px}
+.studio{display:grid;grid-template-columns:minmax(226px,300px) minmax(420px,1fr) minmax(220px,280px);max-width:1600px;min-height:calc(100vh - 68px);margin:auto}
+.intro{padding:40px 25px 28px 3.4vw;background:var(--dark);color:#f7f8ec;display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden;position:relative}
+.intro::after{content:'';position:absolute;border:1px solid #b9d2b623;width:360px;height:360px;border-radius:44%;right:-261px;bottom:-224px;box-shadow:0 0 0 24px #b9d2b611,0 0 0 48px #b9d2b60a;pointer-events:none}
+.kicker{color:#98c7ac;font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;display:flex;align-items:center;gap:8px}
+.kicker::before{content:'';width:18px;height:1px;background:#9bc9af}
+.intro h1{font-family:Georgia,serif;font-weight:500;font-size:clamp(34px,3.25vw,51px);line-height:.99;letter-spacing:-.065em;margin:16px 0 15px}
+.intro p{font-size:13px;color:#d0e0d4;margin:0 0 24px;line-height:1.55;max-width:198px}
+.intro-label{border-top:1px solid #648b7360;padding-top:18px;margin-bottom:10px;font-size:10px;color:#9bc7ae;letter-spacing:.12em;text-transform:uppercase;font-weight:800}
+.screenlist{display:grid;gap:3px}
+.jump{display:grid;grid-template-columns:26px 1fr 15px;align-items:center;width:100%;text-align:left;background:transparent;color:#d6e4db;border:1px solid transparent;padding:8px 6px;border-radius:9px;line-height:1.25;font-size:12px}
+.jump:hover,.jump[aria-current=page]{background:#275142;color:white;border-color:#4b7765}
+.jump em{font-size:10px;color:#a7cfb5;font-style:normal;font-variant-numeric:tabular-nums}
+.jump .icon{width:14px;height:14px;opacity:.6}
+.stage{background:#ebece2;display:flex;align-items:flex-start;justify-content:center;position:relative;padding:25px 24px;isolation:isolate;overflow:hidden}
+.stage::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 46%,#f9f7ec 0,#eceee1 64%,#e5eadd 100%);z-index:-3}
+.stage::after{content:'';position:absolute;inset:0;background-image:radial-gradient(#42604b3f .7px,transparent .8px);background-size:15px 15px;mask-image:linear-gradient(92deg,#000,transparent 53%,#000);z-index:-2}
+.ring{position:absolute;z-index:-1;top:110px;left:50%;border:1px solid #a5ba9d70;border-radius:50%;width:620px;aspect-ratio:1;transform:translateX(-50%);box-shadow:0 0 0 28px #8eaa8e14,0 0 0 57px #8eaa8e0c}
+.device{width:390px;max-width:100%;min-height:730px;border:8px solid #172e26;border-radius:37px;background:var(--paper);overflow:hidden;box-shadow:0 15px 55px #223d2c46,0 0 0 1px #ffffffc0;display:flex;flex-direction:column;position:relative}
+.statusline{height:29px;padding:6px 19px 4px;background:var(--white);display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:850;letter-spacing:-.02em}
+.statusline .icon{width:15px;height:15px}.statusline i{width:68px;height:5px;position:absolute;left:50%;top:8px;background:#172e26;transform:translateX(-50%);border-radius:9px}
+.apptop{min-height:45px;padding:9px 13px 8px;display:flex;align-items:center;justify-content:space-between;gap:7px;background:var(--white);border-bottom:1px solid #e9ebe2}
+.apptop .brand{font-size:16px;gap:7px}.apptop .brandicon{width:24px;height:24px;border-radius:7px}.apptop .brandicon .icon{width:16px;height:16px}
+.apptop .city{font-size:10px;font-weight:750;color:var(--muted);display:flex;align-items:center;gap:4px}.city .icon{width:13px;height:13px}
+.back{border:none;background:transparent;padding:3px 5px 3px 0;display:flex;gap:4px;align-items:center;font-size:11px;font-weight:750;color:var(--muted)}.back .icon{width:15px;height:15px}
+#app{flex:1;padding:14px;min-width:0}
+#app>section{display:grid;gap:10px}
+#title{font-size:27px;line-height:1.06;letter-spacing:-.065em;margin:0;font-weight:850}
+.sub{margin:4px 0 0;font-size:12px;color:var(--muted);line-height:1.48}
+.sectiontit{font-size:14px;letter-spacing:-.02em;font-weight:850;margin:0}
+.eyebrow{font-size:9px;color:#326750;font-weight:850;letter-spacing:.15em;text-transform:uppercase;margin:0 0 5px}
+.card{border:1px solid var(--line);border-radius:14px;background:var(--white);padding:11px;min-width:0}
+.line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.line strong{font-size:13px}
+.money{white-space:nowrap;font-weight:850;font-variant-numeric:tabular-nums}
+.meta{font-size:10px;color:var(--muted);font-weight:650}
+.btn{width:100%;display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 9px;min-height:39px;border:1px solid transparent;border-radius:11px;font-size:12px;font-weight:850;text-align:center;line-height:1.2}
+.btn .icon{width:15px;height:15px}
+.primary{background:var(--brand);color:white}.primary:hover{background:#095e46}
+.secondary{background:var(--white);border-color:#cad9ce;color:var(--dark)}.secondary:hover{background:var(--mint)}
+.textbtn{color:var(--brand);background:none;padding:4px;min-height:28px}.textbtn:hover{text-decoration:underline}
+.warn-btn{background:#fff7ed;border-color:#e7cdb7;color:#82411f}
+.pill{display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;background:var(--mint);border-radius:100px;padding:4px 7px;color:#155737;font-size:9px;font-weight:800;line-height:1.2}
+.pill .icon{width:12px;height:12px}.pill.warn{background:var(--apricot);color:#864426}.pill.neutral{background:#eeeee5;color:#465b50}
+.appnav{min-height:49px;display:grid;grid-template-columns:repeat(3,1fr);background:var(--white);border-top:1px solid #e0e7dc;border-radius:0 0 28px 28px;padding:3px 4px 5px}
+.appnav button{border:none;background:transparent;padding:4px 2px;display:grid;justify-items:center;gap:1px;font-size:9px;font-weight:750;color:#50655b}.appnav .icon{width:17px;height:17px}.appnav button[aria-current=page]{color:#067151;background:#e7f1e9;border-radius:8px}
+.promo{height:168px;border-radius:15px;background:#123a30;position:relative;overflow:hidden;color:#fffaf0;padding:14px;display:flex;align-items:flex-end;isolation:isolate}
+.promo svg{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.promo::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#122b24ef 1%,#122b24a8 47%,transparent 85%),linear-gradient(0deg,#1a332987 0%,transparent 84%);z-index:-1}
+.promo span{font-size:9px;color:#d5eadc;font-weight:850;letter-spacing:.1em;text-transform:uppercase}
+.promo h2{font:500 22px/1 Georgia,serif;letter-spacing:-.045em;margin:6px 0;width:161px}
+.promo p{margin:0;font-size:10px;color:#e0ece1;max-width:146px}
+.search{background:#fffefa;border:1px solid var(--line);border-radius:11px;min-height:36px;display:flex;align-items:center;padding:8px;gap:7px;font-size:11px;color:#5a7064;width:100%;text-align:left}.search .icon{width:15px;height:15px}
+.cats{display:grid;grid-template-columns:1fr 1fr;gap:7px}.cat{border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--white);text-align:left;display:grid;min-height:56px;grid-template-columns:28px 1fr;align-items:center;gap:7px;font-size:11px;font-weight:850}
+.cat:hover{border-color:#7ca590}.cat small{display:block;color:#65766a;font-weight:600;font-size:9px}
+.square{display:grid;place-items:center;width:29px;height:29px;border-radius:8px;background:#e3efe6;color:#236644;flex:none}.square .icon{height:16px;width:16px}.square.amber{background:#f5e8d7;color:#91592f}
+.svc{display:flex;align-items:center;gap:8px}.svc .ico{width:36px;height:36px;border-radius:10px;background:#e5efe4;color:var(--brand);display:grid;place-items:center;flex:none}.svc .ico .icon{width:19px;height:19px}.svc strong{font-size:12px;display:block}.svc p{margin:1px 0 0;font-size:10px;color:var(--muted)}
+.avatar{width:43px;height:43px;object-fit:cover;display:grid;place-items:center;border-radius:12px;background:#d8dace;color:#375447;overflow:hidden;flex:none}.avatar svg{width:100%;height:100%}
+.master{display:grid;grid-template-columns:43px 1fr auto;align-items:center;gap:8px}
+.master strong{font-size:13px;display:block;letter-spacing:-.01em}.master .meta{font-size:9px}.stars{color:#8b6129;font-size:10px;font-weight:850;white-space:nowrap}
+.lines{display:grid;gap:6px;margin-top:7px}
+.costline{display:grid;grid-template-columns:1fr auto;gap:8px;color:#455e52;font-size:11px}.costline strong{color:var(--dark);font-size:12px}.costline.total{border-top:1px solid var(--line);margin-top:2px;padding-top:7px;color:var(--dark);font-weight:850}.total .money{font-size:17px}
+.ticklist,.reportlist{padding:0;margin:7px 0 0;list-style:none;display:grid;gap:5px}.ticklist li,.reportlist li{display:flex;gap:6px;align-items:flex-start;font-size:11px;color:#344e42;line-height:1.35}.ticklist .icon,.reportlist .icon{width:13px;height:13px;color:var(--brand);margin-top:1px}
+.flag{background:var(--mint);border-radius:12px;padding:9px 10px;display:flex;gap:7px;align-items:flex-start;font-size:10px;color:#294c3a}.flag .icon{width:15px;height:15px;margin-top:1px;color:var(--brand)}.flag b{display:block;margin-bottom:1px;font-size:11px;color:#153d2c}
+.flag.amber{background:var(--apricot);color:#633c28}.flag.amber b,.flag.amber .icon{color:#82411f}
+.stack{display:grid;gap:6px}
+.photo{border-radius:11px;overflow:hidden;height:110px;background:#b9a174;position:relative}.photo svg{width:100%;height:100%;display:block}.photo span .icon{width:11px;height:11px}.photo span{position:absolute;bottom:7px;left:7px;padding:3px 6px;border-radius:5px;background:#132d23e3;color:white;font-size:8px;font-weight:750;letter-spacing:.07em}
+.doneball{background:#d8ede0;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:#096b4e;margin-bottom:7px}.doneball .icon{width:25px;height:25px}
+.result{padding:13px;background:#e4f1e7;border-color:#c4dfcc}.balance{font-size:33px;line-height:1;letter-spacing:-.065em;font-weight:900;margin:5px 0 2px}
+.slotlist{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}.slot{border:1px solid var(--line);border-radius:8px;padding:6px 3px;background:var(--white);font-size:10px;font-weight:750}.slot[aria-pressed=true]{border-color:#258565;background:#dff0e3;color:#14523d}
+.radio-line{display:flex;align-items:flex-start;gap:6px;font-size:11px}.radio-line input{margin-top:3px;accent-color:var(--brand)}
+.timeline{display:grid;gap:0;margin:0;padding:0;list-style:none}.timeline li{position:relative;display:grid;grid-template-columns:20px 1fr auto;align-items:start;gap:5px;padding:0 0 7px;font-size:10px;color:#50685c}.timeline li:not(:last-child)::before{content:'';position:absolute;top:11px;bottom:0;left:6px;border-left:1px solid #c2d3c7}.timeline .dot{margin:4px 0 0 3px;width:7px;height:7px}.timeline strong{color:var(--dark)}
+.metricrow{display:grid;grid-template-columns:1fr 1fr;gap:6px}.metric{background:#eef2e8;border-radius:8px;padding:8px}.metric span{font-size:9px;color:#4b6456;display:block}.metric strong{font-size:16px}
+.adminform label{display:grid;gap:3px;margin-bottom:6px;font-size:10px;font-weight:800}.adminform input{height:31px;padding:4px 7px;border:1px solid #b8ccbf;border-radius:7px;background:#fffefa;width:100%;font-size:13px}
+.rail{border-left:1px solid #dce2d6;padding:42px 2.7vw 25px 20px;background:#fbfaf4;display:flex;flex-direction:column;gap:16px}
+.rnum{font-size:10px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;color:#236249;display:flex;align-items:center;gap:8px}.rnum::before{content:'';width:21px;height:1px;background:#438065}
+.rail h2{margin:6px 0 6px;font:500 29px/1.03 Georgia,serif;letter-spacing:-.04em}
+.rail p{margin:0;color:#52665a;font-size:12px;line-height:1.55}
+.railbox{padding:13px 11px;border:1px solid #dce2d7;border-radius:13px;background:#f5f7ed}
+.railbox h3{font-size:11px;margin:0 0 9px}
+.railbox dl{display:grid;gap:6px;margin:0}
+.railbox dl div{border-bottom:1px solid #d5dfd3;padding-bottom:6px}.railbox dl div:last-child{border-bottom:0;padding-bottom:0}.railbox dt{font-size:10px;color:#617469}.railbox dd{margin:1px 0 0;font-size:11px;font-weight:850}
+.railnav{display:flex;gap:8px}.railnav .btn{min-height:34px;font-size:10px;justify-content:flex-start;padding-left:7px}
+.footnote{margin-top:auto!important;font-size:10px!important}
+.compact-select{display:none}
+dialog{width:min(317px,calc(100vw - 28px));border:1px solid #c8dacd;border-radius:17px;background:var(--white);color:var(--ink);box-shadow:var(--shadow);padding:16px}
+dialog::backdrop{background:#112b237e}
+dialog h2{font-size:21px;letter-spacing:-.045em;margin:0 0 6px}dialog p{font-size:12px;color:#476052;margin:0 0 10px}
+.dialogbuttons{display:grid;gap:5px;margin-top:11px}
+.sr{position:absolute;clip:rect(0 0 0 0);height:1px;width:1px;overflow:hidden;white-space:nowrap}
+@media(min-width:1500px){.studio{grid-template-columns:300px 1fr 280px}.intro{padding-left:40px}.rail{padding-right:36px}}
+@media(max-width:1060px){.studio{grid-template-columns:211px minmax(370px,1fr) 205px}.intro{padding-right:15px;padding-left:22px}.rail{padding-right:15px}}
+@media(max-width:820px){.studio{grid-template-columns:170px minmax(345px,1fr)}.rail{display:none}.intro{padding:32px 12px}.intro h1{font-size:33px}.intro p{font-size:11px;margin-bottom:14px}.stage{padding:21px 15px}.top{padding-inline:16px}}
+@media(max-width:560px){.top{min-height:50px;padding:0 10px}.top .brand{font-size:17px}.top .brandicon{width:26px;height:26px;border-radius:7px}.top .brandicon .icon{width:17px;height:17px}.top .brand small{display:none!important}.top-right{gap:7px}.demo{font-size:9px}.reset{padding:4px 6px;min-height:30px}.reset .label{display:none}.studio{display:block;min-height:0}.intro{display:none}.compact-select{display:flex;align-items:center;justify-content:space-between;gap:6px;background:#e7ecdf;padding:4px 10px;font-size:10px;color:#325947}.compact-select select{padding:3px 14px 3px 4px;border:1px solid #cbd7ca;border-radius:6px;background:#f9faf4;max-width:67%;font-weight:800}.stage{background:none;padding:0;display:block}.stage::before,.stage::after,.ring{display:none}.device{width:100%;max-width:470px;margin:0 auto;min-height:calc(100svh - 86px);border:none;border-radius:0;box-shadow:none}.statusline{display:none}.apptop{min-height:40px;padding-inline:12px}#app{padding:11px 12px}.appnav{border-radius:0;padding-bottom:max(5px,env(safe-area-inset-bottom));position:sticky;bottom:0;z-index:1}.btn{min-height:43px}.slot{min-height:33px}}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .18s,border-color .18s,color .18s}#app>section{animation:appear .26s ease both}@keyframes appear{from{opacity:.72;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}}
+</style></head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute;pointer-events:none"><defs>
+<symbol id="i-mark" viewBox="15 19 75 69"><path d="M24 77V31L48 59L65 39" fill="none" stroke="#F5F2E9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="m52 68 9 9 21-26" fill="none" stroke="#B7E8A8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 8 4v5c0 5-4 8-8 11-4-3-8-6-8-11V6z"/><path d="m8.5 12 2.3 2.3 4.8-4.8"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 6v5h5m-4.6 0A8 8 0 1 1 5 17"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3zm6 10v-7h6v7"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M4 8h16m-13 5h5m-5 4h8"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="5.5"/><path d="m14 14 5 5"/></symbol>
+<symbol id="i-cabinet" viewBox="0 0 24 24"><path d="M4 3h16v17H4zm8 0v17M6 20v2m12-2v2m-8-12v3m4-3v3"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+<symbol id="i-credit" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.4 4.8 3 18a1.5 1.5 0 0 0 1.3 2.2h15.4A1.5 1.5 0 0 0 21 18L13.6 4.8a1.8 1.8 0 0 0-3.2 0zM12 10v4m0 3h.01"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zm9 0v6h5M8 13h8m-8 4h6"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 7h4l1.5-3h7L17 7h4v13H3z"/><circle cx="12" cy="13" r="3"/></symbol>
+<symbol id="i-net" viewBox="0 0 24 24"><path d="M3 18v-3m4 3v-5m4 5v-8m4 8V7m4 11V4"/></symbol>
+<symbol id="i-battery" viewBox="0 0 24 24"><path d="M2 7h18v10H2zm20 3v4M5 10h11v4H5z"/></symbol>
+</defs></svg>
+<header class="top">
+<div class="brand"><span class="brandicon"><svg class="icon"><use href="#i-mark"/></svg></span><span>МастерЧек<small>Сервис проверенных мастеров</small></span></div>
+<div class="top-right"><span class="demo"><i class="dot"></i> Демонстрация</span><button class="reset" data-action="reset" aria-label="Начать сначала"><svg class="icon"><use href="#i-reset"/></svg><span class="label">Сначала</span></button></div>
+</header>
+<div class="compact-select"><label for="selector">Экран сценария</label><select id="selector"></select></div>
+<main class="studio">
+<aside class="intro"><div class="kicker">Продуктовая концепция</div><h1>Работа под<br>контролем.</h1><p>Проверенный мастер, понятная смета и деньги только после приёмки.</p><div class="intro-label">Экраны продукта</div><nav aria-label="Экраны макета" id="screenlist" class="screenlist"></nav></aside>
+<div class="stage"><div class="ring" aria-hidden="true"></div>
+<div class="device" aria-label="Приложение МастерЧек">
+<div class="statusline" aria-hidden="true"><span>9:41</span><i></i><span><svg class="icon"><use href="#i-net"/></svg> <svg class="icon"><use href="#i-battery"/></svg></span></div>
+<div class="apptop" id="apptop"></div>
+<div id="app"></div>
+<nav class="appnav" aria-label="Навигация приложения" id="appnav"></nav>
+</div></div>
+<aside class="rail" id="rail" aria-label="Пояснение к экрану"></aside>
+</main>
+<div class="sr" aria-live="polite" id="announce"></div><dialog aria-labelledby="dlgtitle" id="dialog"></dialog>
+<script>
+'use strict';
+const I=(key)=>'<svg aria-hidden="true" class="icon"><use href="#i-'+key+'"/></svg>';
+const brand=()=>'<div class="brand"><span class="brandicon">'+I('mark')+'</span><span>МастерЧек</span></div>';
+const choice=(title,act,kind='primary',ico='')=>'<button type="button" class="btn '+kind+'" data-action="'+act+'">'+(ico?I(ico):'')+title+'</button>';
+const badge=(title,kind='',ico='')=>'<span class="pill '+kind+'">'+(ico?I(ico):'')+title+'</span>';
+const header=(tag,title,desc='')=>'<div><div class="eyebrow">'+tag+'</div><h1 id="title" tabindex="-1">'+title+'</h1>'+(desc?'<p class="sub">'+desc+'</p>':'')+'</div>';
+const flag=(title,desc,kind='',ico='shield')=>'<div class="flag '+kind+'">'+I(ico)+'<div><b>'+title+'</b>'+desc+'</div></div>';
+const tick=(s,k='check')=>'<li>'+I(k)+'<span>'+s+'</span></li>';
+const price=(a,b,cl='')=>'<div class="costline '+cl+'"><span>'+a+'</span><strong class="money">'+b+'</strong></div>';
+const WORK=40000, CHECK=8000;
+const KZT=(x)=>new Intl.NumberFormat('ru-KZ',{maximumFractionDigits:2}).format(x)+' ₸';
+const flow={
+ home:['Поиск мастера','Проверенный мастер','Клиент видит, что именно проверено, до согласования заказа. Начните с услуги «Сборка мебели».'],
+ estimate:['Смета и оплата','Смета перед стартом','Обе стороны подтверждают одинаковый перечень работ. Клиент оплачивает заказ через Kaspi.'],
+ handover:['Сдача и приёмка','Проверка результата','Клиент может принять работу, указать дефект или вызвать специалиста по качеству.'],
+ inspection:['Запись на выезд','Отдел качества','Выезд заказывается и оплачивается отдельно. Жалоба и поддержка доступны бесплатно.'],
+ report:['Отчёт о проверке','Акт несоответствия','Специалист фиксирует отклонение от сметы. Он не принимает работу и не управляет выплатой.'],
+ dispute:['Замечания и возврат','Разбор замечаний','Выплата мастеру недоступна. Если мастер отказался исправить согласованный дефект, поддержка оформляет возврат.'],
+ payout:['Выплата мастеру','Выплата по запросу','После приёмки мастер запрашивает выплату. Запрос проверяет финансовая служба.'],
+ admin:['Комиссия в админке','Настройка комиссии','Изменение ставки действует на будущие заказы. Текущая сумма и ставка фиксируются в смете.'],
+ login:['Вход по WhatsApp','Вход по телефону','Подтвердите номер кодом из WhatsApp. Здесь используется только демонстрационный код.'],
+ whatsapp:['Канал WhatsApp в админке','Подключение канала','Экран подключения WhatsApp Business с QR, состоянием сессии и тестом отправки на собственный подтверждённый номер.']
+};
+const list=Object.keys(flow);
+const route=new URLSearchParams(location.search).get('screen');
+let state=Object.hasOwn(flow,route)?route:'home';
+const initial={paid:false,submitted:false,accepted:false,refunded:false,visit:false,issue:false,claim:false,refused:false,slot:'18:30',rate:12,dealRate:12,hist:[],kind:'m',otpSent:false,signed:false,otpError:false,wa:'off',waTest:false,payout:'none',refundPending:false};
+const S={...initial,hist:[]};
+function fixture(k){
+ // Preview links open explicit sample scenarios; merely visiting a screen never edits the interactive session.
+ if(k==='home'||k==='estimate'||k==='admin')return {...initial};
+ if(k==='handover'||k==='inspection')return {...initial,paid:true,submitted:true};
+ if(k==='report')return {...initial,paid:true,submitted:true,visit:true};
+ if(k==='dispute')return {...initial,paid:true,submitted:true,visit:true,issue:true,claim:true,refused:true};
+ if(k==='payout')return {...initial,paid:true,submitted:true,accepted:true};
+ return {...initial};
+}
+let preview=state!=='home';
+const master=()=>'<div class="card master"><div class="avatar"><svg viewBox="0 0 44 44" aria-hidden="true"><defs><linearGradient id="av" x2="1" y2="1"><stop stop-color="#deb792"/><stop offset="1" stop-color="#e7d8b6"/></linearGradient></defs><rect width="44" height="44" fill="url(#av)"/><path d="M0 44c2-9 10-13 21-14 11-1 20 4 23 14" fill="#1a5342"/><path d="M19 27h7v7h-7z" fill="#b8734c"/><ellipse cx="22" cy="19" rx="9" ry="11" fill="#ce976e"/><path d="M13 19C7 9 15 5 23 5s14 6 8 14l-2-7c-5 0-8-1-11-2l-4 7z" fill="#382b24"/><path d="M18 20h1m6 0h1m-7 5q4 2 6 0" stroke="#784631" stroke-linecap="round" stroke-width="1" fill="none"/></svg></div><div><strong>Арман Т.</strong><div class="meta">Сборка мебели · личность и ИП проверены</div></div><span class="stars" aria-label="Рейтинг 4,9">★ 4,9</span></div>';
+function room(wide=false){
+return '<svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 440 220" aria-hidden="true"><defs><linearGradient id="wall" x2="1" y2="1"><stop stop-color="#eee4cb"/><stop offset=".6" stop-color="#c7b58d"/><stop offset="1" stop-color="#a99067"/></linearGradient><linearGradient id="cwood" x2="1" y2=".7"><stop stop-color="#d3ad79"/><stop offset=".55" stop-color="#ae7b4e"/><stop offset="1" stop-color="#85533a"/></linearGradient><linearGradient id="glass" x2="1" y2="1"><stop stop-color="#f7eed5"/><stop offset="1" stop-color="#b1b99b"/></linearGradient><pattern id="wood" width="12" height="19" patternUnits="userSpaceOnUse"><path d="M1 0Q4 8 1 19M6 0Q9 8 6 19M10 0Q12 8 10 19" fill="none" stroke="#63472d" stroke-opacity=".18" stroke-width=".4"/></pattern><radialGradient id="glow"><stop stop-color="#fff3d1" stop-opacity=".8"/><stop offset="1" stop-color="#fff7de" stop-opacity="0"/></radialGradient></defs><rect width="440" height="220" fill="url(#wall)"/><rect y="176" width="440" height="44" fill="#a7895e"/><path d="M0 185h440M0 204h440M52 176 0 219m136-43-37 44m124-44v44m80-44 39 44m29-44 69 38" stroke="#84694b" stroke-opacity=".36"/><ellipse cx="324" cy="94" rx="158" ry="103" fill="url(#glow)"/><path d="M386 8h49v156h-49z" fill="#e7dfc6"/><path d="M392 13h37v142h-37z" fill="url(#glass)"/><path d="M407 12v146m-17-81h40" stroke="#a2a488" stroke-width="2"/><path d="m389 91 44 43v15l-45 19z" fill="#fff1d3" opacity=".48"/><path d="M435 10q-15 39-8 160h13V10z" fill="#fff6df" opacity=".55"/><ellipse cx="285" cy="197" rx="99" ry="13" fill="#4c3b2b" opacity=".21"/><path d="m219 30 18-10h126l-16 12z" fill="#d6b083"/><path d="M347 32l16-12v158l-16 14z" fill="#86583b"/><rect x="218" y="31" width="130" height="160" rx="1" fill="url(#cwood)"/><path d="M221 34h124v151H221z" fill="url(#wood)"/><path d="M282 32v154m-64 2h130m-123-6h119" stroke="#70492f" stroke-width="1.5"/><path d="M275 94v29m15-29v29" stroke="#312b22" stroke-width="2.2" stroke-linecap="round"/><path d="M230 192v8m104-8v8" stroke="#563d2a" stroke-width="4"/><path d="M188 152c1-25 14-38 24-47m-24 47c-4-30-15-43-22-48m22 48c-10-19-22-17-26-19m23 18c2-18-1-36-6-45" stroke="#4d5d3a" stroke-width="2" fill="none"/><path d="M203 113q5-14 14-16-3 14-14 16m-28 3q-12-2-15-13 10 1 15 13m-5 25q-12-4-12-13 10 3 12 13m10-19q-8-10-1-20 4 7 1 20" fill="#62704a"/><path d="M172 151h32l-4 30h-24z" fill="#8e7057"/>'+(wide?'<path d="m282 33 56 4-5 148-51 1z" fill="#ddb37c" opacity=".28"/>':'')+'</svg>';
+}
+const home=()=>'<section>'+header('Мастера в Павлодаре','Кого ищем?','Услуги с проверкой мастера и оплатой после приёмки.')+'<button class="search" data-action="pick-m">'+I('search')+'Найти услугу или мастера</button><div class="promo">'+room()+'<div><span>Безопасная сделка</span><h2>Спокойно за&nbsp;результат.</h2><p>Мастер получает деньги, когда вы приняли работу.</p></div></div><h2 class="sectiontit">Популярное в вашем городе</h2><div class="cats"><button class="cat" data-action="pick-m"><span class="square">'+I('cabinet')+'</span><span>Сборка мебели<small>согласование сметы</small></span></button><button class="cat" data-action="pick-c"><span class="square amber">'+I('spark')+'</span><span>Уборка<small>чек-лист работ</small></span></button></div><h2 class="sectiontit">Проверенный специалист</h2>'+master()+choice('Посмотреть смету','pick-m','primary','right')+'</section>';
+function cleanRoom(){
+return '<svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 440 220" aria-hidden="true"><defs><linearGradient id="cw" x2="1" y2="1"><stop stop-color="#eadcbe"/><stop offset="1" stop-color="#d7bda3"/></linearGradient><linearGradient id="ct" x2="1" y2="1"><stop stop-color="#9dbaaa"/><stop offset="1" stop-color="#668a7b"/></linearGradient></defs><rect width="440" height="220" fill="url(#cw)"/><rect y="174" width="440" height="50" fill="#bf9c7d"/><path d="M0 195h440m-365-19-43 44m119-44-20 44m120-44 8 44m80-44 38 44" stroke="#947960" opacity=".6"/><rect x="40" y="28" width="146" height="130" rx="1" fill="#f4e9d3"/><rect x="47" y="35" width="131" height="115" fill="#b2c5b6"/><path d="M49 142h128v8H49z" fill="#a5b7a5"/><path d="M113 34v118M46 91h133" stroke="#ede8d2" stroke-width="5"/><path d="M50 69q38-20 122 2v6H50z" fill="#e2e3ca" opacity=".6"/><rect x="227" y="110" width="171" height="60" rx="8" fill="url(#ct)"/><rect x="232" y="90" width="161" height="57" rx="9" fill="#729889"/><rect x="246" y="131" width="132" height="38" rx="5" fill="#9cbaa8"/><rect x="227" y="126" width="28" height="55" rx="6" fill="#6d8e7a"/><rect x="370" y="126" width="28" height="55" rx="6" fill="#6d8e7a"/><path d="M239 181v10m147-10v10" stroke="#684f43" stroke-width="5"/><path d="M259 124q-7-19 0-22h28q7 12 0 23z" fill="#e9d5b2"/><path d="M355 126q7-12 3-20l-25-7q-9 9-6 19z" fill="#b98664"/><rect x="70" y="161" width="94" height="10" rx="5" fill="#aa7955"/><path d="M82 170v22m69-22v22" stroke="#8b6448" stroke-width="4"/><ellipse cx="245" cy="205" rx="110" ry="13" fill="#cab394" opacity=".84"/><path d="M58 162c-6-40 1-66 10-77m-10 77c-8-59-20-62-23-64" stroke="#627c55" stroke-width="2" fill="none"/><path d="M61 106q1-19 13-25 3 13-13 25M50 119q-15-2-18-17 13 4 18 17" fill="#536f49"/><path d="M48 152h21l-3 20H51z" fill="#986b4f"/></svg>';
+}
+function summary(d){
+ const cleaning=d.kind==='c';
+ return {name:cleaning?'Уборка после ремонта':'Сборка шкафа',short:cleaning?'Сухая и влажная уборка':'Шкаф · 3 дверцы и 2 ящика',tasks:cleaning?['Убрать строительную пыль с поверхностей','Протереть полы и плинтусы','Вымыть стёкла изнутри']:['Собрать корпус, полки и ящики','Отрегулировать все три дверцы','Проверить плавность хода ящиков'],issue:cleaning?'На верхней полке осталась строительная пыль':'Средняя дверца задевает соседнюю'};
+}
+function estimate(d){
+ const q=summary(d);
+ return '<section>'+header('Заказ № МЧ-1042 · смета v1',q.name,'Согласуйте объём и цену до начала работ.')+
+ (d.kind==='c'?'<div class="card svc"><div class="ico">'+I('spark')+'</div><div><strong>Айгерим К.</strong><p>Клининг · личность и ИП проверены</p></div></div>':master())+
+ '<div class="card"><div class="line"><strong>Что входит в заказ</strong>'+badge('Смета v1','neutral')+'</div><ul class="ticklist">'+q.tasks.map(x=>tick(x)).join('')+'</ul></div><div class="card"><div class="lines">'+price('Работа',KZT(WORK))+price('Материалы','Уже у клиента')+price('К оплате',KZT(WORK),'total')+'</div></div>'+
+ (d.paid?flag('Оплачено · мастер ещё не получил деньги','Оплату подтвердил платёжный партнёр. Выплата мастеру доступна только после вашей приёмки.'):flag('Оплата через Kaspi','Оплата поступает платформе до начала работ. Мастер сможет запросить выплату только после вашей приёмки.'))+
+ (d.paid?choice('Посмотреть сдачу работы','submit','primary','right'):choice('Оплатить через Kaspi · '+KZT(WORK),'pay','primary','credit'))+
+ '</section>';
+}
+function handover(d){
+ const q=summary(d);
+ if(d.refunded)return closed(d);
+ if(d.accepted)return '<section>'+header('Заказ № МЧ-1042 · завершён','Работа принята','Вы приняли работу. Мастер может запросить выплату.')+'<div class="card result"><div class="doneball">'+I('check')+'</div><div class="eyebrow">Стоимость принятой работы</div><div class="balance">'+KZT(WORK)+'</div><p class="sub">Работа · '+q.name+'</p></div>'+flag('Подтверждение сохранено','Принята смета v1. Квитанция привязана к заказу.','', 'doc')+choice('Показать выплату мастеру','payout','primary','right')+'</section>';
+ return '<section>'+header('Заказ № МЧ-1042 · работа сдана','Примите работу','Проверьте результат по смете. Оплата получена платформой, мастеру деньги ещё не перечислены.')+
+ '<div class="photo">'+(d.kind==='c'?cleanRoom():room(true))+'<span>'+I('cam')+' Фото исполнителя</span></div>'+
+ '<div class="card"><div class="line"><strong>'+q.name+'</strong>'+badge('На приёмке','', 'clock')+'</div><ul class="ticklist">'+q.tasks.map(x=>tick(x)).join('')+'</ul></div>'+
+ flag('Оплачено '+KZT(WORK),'Мастер не может запросить выплату, пока вы не подтвердите приёмку.')+
+ '<div class="stack">'+choice('Принять работу','ask-accept','primary','check')+choice('Есть замечания','claim','secondary','alert')+choice('Вызвать отдел качества','inspection','textbtn','shield')+'</div></section>';
+}
+function inspection(d){
+ if(d.refunded||d.accepted)return '<section>'+header('Отдел качества','Заказ уже закрыт','Претензию по заказу можно подать в поддержку.')+
+ flag('Заказ закрыт','Платный выезд не создаётся после завершения этого примера.','', 'clock')+choice('К заказу','handover','secondary','left')+'</section>';
+ return '<section>'+header('Отдельная услуга','Проверка на месте','Проверяющий сверит результат со сметой и приложит фото к отчёту.')+
+ '<div class="card svc"><div class="ico">'+I('shield')+'</div><div><strong>Выезд отдела качества</strong><p>Осмотр результата и отчёт по заказу</p></div></div>'+
+ '<div class="card"><div class="line"><strong>Время выезда</strong><span class="meta">Сегодня</span></div><div role="group" aria-label="Время выезда" class="slotlist">'+['17:00','18:30','19:30'].map(s=>'<button class="slot" data-action="slot-'+s+'" aria-pressed="'+(d.slot===s)+'">'+s+'</button>').join('')+'</div></div>'+
+ '<div class="card"><div class="lines">'+price('Проверка и отчёт',KZT(CHECK),'total')+price('Оплата работы','Без изменений')+'</div></div>'+
+ flag('Оплата проверки отдельно','Проверяющий не может принимать работу за вас. Поддержка по претензии бесплатна.')+
+ choice(d.visit?'Открыть отчёт':'Записать выезд · '+KZT(CHECK),'book','primary','clock')+
+ choice('В поддержку без выезда','claim','textbtn','alert')+'</section>';
+}
+function report(d){
+ const q=summary(d);
+ return '<section>'+header('Отчёт № ОК-1042','Акт несоответствия','Исполнитель и клиент получили один и тот же документ.')+
+ '<div class="card"><div class="line"><strong>Проверка по смете v1</strong>'+badge('Есть замечание','warn','alert')+'</div><div class="meta">Проверяющий: Данияр С. · сегодня, '+d.slot+'</div></div>'+
+ '<div class="photo">'+(d.kind==='c'?cleanRoom():room(true))+'<span>'+I('cam')+' Фото проверяющего</span></div>'+
+ '<div class="card"><div class="eyebrow">1 замечание к результату</div><strong class="sectiontit">'+q.issue+'</strong><p class="sub">Исполнителю нужно исправить отклонение и повторно сдать работу.</p></div>'+
+ flag('Отчёт не запускает выплату','Выплата мастеру недоступна до решения клиента.','amber','alert')+
+ '<div class="stack">'+choice('Открыть замечание','claim','primary','doc')+choice('К заказу','handover','secondary','left')+'</div></section>';
+}
+function closed(d){
+ return '<section>'+header('Заказ № МЧ-1042 · закрыт',d.refundPending?'Возврат оформляется':'Деньги возвращены',d.refundPending?'Запрос принят. Деньги вернутся на исходный платёж после подтверждения.':'Платёжный партнёр подтвердил возврат на исходный платёж.')+
+ '<div class="card result"><div class="doneball">'+I('check')+'</div><div class="eyebrow">Сумма возврата</div><div class="balance">'+KZT(WORK)+'</div><p class="sub">Мастер не получил оплату</p></div>'+
+ (d.visit?flag('Выезд учтён отдельно','Отчёт доступен в заказе. Выполненная проверка не отменена автоматически.','', 'doc'):'')+
+ (d.refundPending?choice('Показать подтверждение возврата','finish-refund','primary','check'):choice('Вернуться на главную','home','primary','home'))+'</section>';
+}
+function dispute(d){
+ if(d.refunded)return closed(d);
+ if(d.accepted)return '<section>'+header('Служба поддержки','Замечание после оплаты','Работа уже принята. Возврат после списания оформляется по результатам отдельного разбора.')+
+ flag('Деньги уже списаны','Претензия не изменяет статус платежа автоматически.','amber','alert')+
+ choice('Вернуться к заказу','handover','secondary','left')+'</section>';
+ const q=summary(d);
+ return '<section>'+header('Заказ № МЧ-1042 · разбор','Замечание по работе','Выплата мастеру недоступна. Поддержка сверяет доказательства.')+
+ '<div class="card"><div class="line"><strong>'+q.name+'</strong>'+badge('Спор открыт','warn','alert')+'</div><p class="sub">'+q.issue+'.</p></div>'+
+ '<div class="card"><ul class="timeline"><li><i class="dot"></i><strong>Клиент сообщил о дефекте</strong><span>сегодня</span></li>'+(d.visit?'<li><i class="dot"></i><strong>Приложен акт несоответствия</strong><span>сегодня</span></li>':'')+'<li><i class="dot"></i><strong>'+(d.refused?'Мастер отказался исправлять':'Ожидаем ответ мастера')+'</strong><span>'+(d.refused?'ответ получен':'на связи')+'</span></li></ul></div>'+
+ flag('Выплата приостановлена','Оплачено '+KZT(WORK)+'. Комиссия за заказ ещё не удержана.','amber','alert')+
+ (d.refused?choice('Согласовать возврат','ask-refund','primary','shield'):choice('Показать отказ мастера','refuse','secondary','right'))+
+ (!d.refused?choice('Показать повторную сдачу','repair','textbtn','check'):'')+
+ choice('Вернуться к работе','handover','textbtn','left')+'</section>';
+}
+function payout(d){
+ const earned=WORK*(100-d.dealRate)/100, fee=WORK-earned;
+ return '<section>'+header('Кабинет исполнителя','Оплата за работу',summary(d).name+' · заказ № МЧ-1042')+
+ '<div class="card result"><div class="eyebrow">'+(d.payout==='review'?'Запрос на проверке':d.accepted?'Работа принята':'Ожидаем приёмку')+'</div><div class="balance">'+KZT(earned)+'</div><p class="sub">'+(d.payout==='review'?'Финансовая служба проверяет запрос. Перевода ещё нет.':d.accepted?'Доступно к запросу по согласованной смете':'Ожидаемая доля исполнителя, ещё не выплачена')+'</p></div>'+
+ '<div class="card"><div class="lines">'+price('Стоимость работы',KZT(WORK))+price('Комиссия сервиса · '+d.dealRate+'%',KZT(fee))+price('Доля исполнителя',KZT(earned),'total')+'</div></div>'+
+ flag(d.accepted?'Результат принят клиентом':'Выплата недоступна до приёмки',d.accepted?'Выплата не автоматическая. Сначала мастер отправляет запрос.':'Отчёт проверяющего или таймер не разблокирует выплату.')+
+ (d.accepted&&d.payout!=='review'?choice('Запросить выплату','ask-payout','primary','check'):'')+choice('Вернуться к заказу','handover','secondary','left')+'</section>';
+}
+function admin(d){
+ return '<section>'+header('Веб-кабинет · тарифы','Комиссия','Ставки применяются только к новым заказам.')+
+ '<div class="metricrow"><div class="metric"><span>Действующая ставка</span><strong>'+S.rate+'%</strong></div><div class="metric"><span>Выезд отдельно</span><strong>'+KZT(CHECK)+'</strong></div></div>'+
+ '<div class="card adminform"><label for="rate">Новая ставка для заказов, %</label><input id="rate" type="number" min="0" max="30" step="0.5" value="'+S.rate+'" inputmode="decimal"><p class="sub">Сохранение не меняет ранее согласованную смету.</p></div>'+
+ '<div class="card"><div class="eyebrow">Пример текущей сметы</div><div class="lines">'+price('Сумма заказа',KZT(WORK))+price('Зафиксированная ставка',d.dealRate+'%')+price('Комиссия по заказу',KZT(WORK*d.dealRate/100),'total')+'</div></div>'+
+ flag('Тариф проверки — отдельно','Цена выезда не меняется вместе с комиссией за работу.')+
+ choice('Сохранить ставку','save-rate','primary','check')+'</section>';
+}
+
+function login(d){
+ return '<section>'+header('Вход в МастерЧек',d.signed?'Номер подтверждён':d.otpSent?'Код из WhatsApp':'Вход по телефону',d.signed?'Можно продолжить оформление заказа.':'Для входа используйте номер, связанный с вашим WhatsApp.')+
+ '<div class="card svc"><div class="ico">'+I('user')+'</div><div><strong>Без пароля</strong><p>Подтверждение владения номером</p></div></div>'+
+ (d.signed?flag('Демонстрационный вход выполнен','Ни одно сообщение не было отправлено.')+choice('На главную','home','primary','home'):d.otpSent?
+ '<div class="card adminform"><label for="demo-otp">Одноразовый код</label><input id="demo-otp" aria-describedby="otphint" type="text" pattern="[0-9]{4}" maxlength="4" inputmode="numeric" autocomplete="one-time-code" placeholder="4 цифры" required><p class="sub" id="otphint">'+(d.otpError?'Код неверный. ':'')+'В этом макете используйте 2468.</p></div>'+choice('Подтвердить номер','confirm-otp','primary','check'):
+ '<div class="card adminform"><label for="demo-phone">Номер телефона</label><input id="demo-phone" type="tel" value="+7 700 000 00 00" pattern="[+0-9 ().-]{10,22}" autocomplete="tel" required><p class="sub">Здесь это только пример: ваш номер не отправляется и не сохраняется.</p></div>'+choice('Получить код в WhatsApp','send-otp','primary','right'))+'</section>';
+}
+function qrIllustration(){
+ let marks='';
+ for(let y=0;y<19;y++)for(let x=0;x<19;x++)
+ if(!(x<6&&y<6)&&!(x>12&&y<6)&&!(x<6&&y>12)&&((x*27+y*19+x*y*15)%17<7))marks+='<rect x="'+(x+3)+'" y="'+(y+3)+'" width="1" height="1" rx=".13"/>';
+ return '<svg width="94" height="94" viewBox="0 0 25 25" fill="#16392c" aria-label="Нерабочая иллюстрация QR"><rect width="25" height="25" rx="2" fill="#fffefa"/>'+marks+'<path d="M3 3h6v6H3zm13 0h6v6h-6zM3 16h6v6H3z" fill="none" stroke="#16392c" stroke-width="1.3"/><path d="M4.6 4.6h2.8v2.8H4.6zm13 0h2.8v2.8h-2.8zM4.6 17.6h2.8v2.8H4.6z"/><path d="M5 19 21 5" stroke="#fbefe2" stroke-width="3.5"/><path d="M5 19 21 5" stroke="#a65f39" stroke-width=".8"/></svg>';
+}
+function whatsapp(d){
+ const connected=d.wa==='connected', waiting=d.wa==='await';
+ return '<section>'+header('Веб-кабинет · вход и сообщения','WhatsApp Business','Канал для отправки кодов входа клиентам и мастерам.')+
+ '<div class="card"><div class="line"><strong>Состояние подключения</strong>'+badge(connected?'Подключён':waiting?'Ожидает сканирования':'Не подключён',waiting?'warn':connected?'':'neutral','')+'</div></div>'+
+ (waiting?'<div class="card line"><span>'+qrIllustration()+'</span><div><strong>Демонстрационный QR</strong><p class="sub">Не сканируется. В рабочем режиме QR выдаёт настроенный провайдер подключения.</p></div></div>':'')+
+ (connected&&d.waTest?flag('Тест отмечен','В рабочем режиме тест отправляется только на собственный подтверждённый номер. Здесь сообщение не отправлялось.','', 'check'):'')+
+ (waiting?choice('Показать результат подключения','wa-confirm','primary','check'):connected?choice('Проверить отправку на свой номер','wa-test','primary','right'):choice('Подключить WhatsApp Business','wa-connect','primary','right'))+
+ (connected||waiting?choice('Отключить в демонстрации','wa-disconnect','textbtn'):'')+
+ flag('Канал только для кодов входа','QR-подключение и доставка зависят от выбранного провайдера. Макет не связывается с WhatsApp.')+'</section>';
+}
+
+const views={home,estimate,handover,inspection,report,dispute,payout,admin,login,whatsapp};
+const N={app:document.querySelector('#app'),top:document.querySelector('#apptop'),nav:document.querySelector('#appnav'),rail:document.querySelector('#rail'),screenlist:document.querySelector('#screenlist'),selector:document.querySelector('#selector'),announce:document.querySelector('#announce'),dlg:document.querySelector('#dialog')};
+const now=()=>preview?fixture(state):S;
+function render(move=false){
+ const d=now(), idx=list.indexOf(state), meta=flow[state];
+ document.body.dataset.screen=state;
+ N.app.innerHTML=views[state](d);
+ N.top.innerHTML=(state==='home'?brand():'<button class="back" data-action="back" aria-label="Назад">'+I('left')+'Назад</button>')+'<span class="city">'+I('pin')+'Павлодар'+(state==='home'?'<button class="back" style="padding-left:6px" data-action="login">'+I('user')+'Вход</button>':'')+'</span>';
+ N.nav.innerHTML=[['home','home','Главная',state==='home'],['order','box','Заказы',['estimate','handover','dispute'].includes(state)],['inspect-tab','shield','Качество',['inspection','report'].includes(state)]].map(([a,i,t,c])=>'<button type="button" data-action="'+a+'"'+(c?' aria-current="page"':'')+'>'+I(i)+t+'</button>').join('');
+ N.screenlist.innerHTML=list.map((k,i)=>'<button class="jump" type="button" data-view="'+k+'"'+(k===state?' aria-current="page"':'')+'><em>'+String(i+1).padStart(2,'0')+'</em><span>'+flow[k][0]+'</span>'+I('right')+'</button>').join('');
+ N.selector.innerHTML=list.map(k=>'<option value="'+k+'"'+(state===k?' selected':'')+'>'+flow[k][0]+'</option>').join('');
+ const payment=d.refundPending?'Возврат оформляется':d.refunded?'Деньги возвращены':d.accepted?'Принято клиентом':d.paid?'Оплачено платформе':'Не оплачено';
+ N.rail.innerHTML='<div><div class="rnum">Экран '+String(idx+1).padStart(2,'0')+' / '+String(list.length).padStart(2,'0')+'</div><h2>'+meta[1]+'</h2><p>'+meta[2]+'</p></div><div class="railbox"><h3>Состояние примера</h3><dl><div><dt>Работа мастера</dt><dd>'+KZT(WORK)+'</dd></div><div><dt>Расчёт по заказу</dt><dd>'+payment+'</dd></div><div><dt>Выезд отдела качества</dt><dd>Отдельно · '+KZT(CHECK)+'</dd></div></dl></div><div class="railnav">'+(idx>0?'<button class="btn secondary" data-view="'+list[idx-1]+'">'+I('left')+'Назад</button>':'')+(idx<list.length-1?'<button class="btn secondary" data-view="'+list[idx+1]+'">Дальше'+I('right')+'</button>':'')+'</div><p class="footnote">Учебные данные и суммы. Реальные платежи не проводятся.</p>';
+ if(move){const h=N.app.querySelector('#title');h?.focus({preventScroll:true}); N.announce.textContent=h?.textContent??meta[0];}
+}
+function go(k,example=false){
+ if(!Object.hasOwn(flow,k))return;
+ if(!preview&&!example&&state!==k)S.hist.push(state);
+ state=k;preview=example;render(true);
+}
+function makeInteractive(){ if(preview){const d=fixture(state);const r=S.rate;Object.assign(S,d,{rate:r,hist:[]});preview=false;} }
+function openDialog(title,desc,label,key){
+ N.dlg.innerHTML='<h2 id="dlgtitle">'+title+'</h2><p>'+desc+'</p><div class="dialogbuttons">'+choice(label,key,'primary','check')+choice('Назад','dismiss','secondary')+'</div>';
+ if(!N.dlg.open)N.dlg.showModal();
+}
+function act(a){
+ if(a==='reset'){Object.assign(S,initial,{hist:[]});state='home';preview=false;N.dlg.close();render(true);return;}
+ if(a==='dismiss'){N.dlg.close();return;}
+ if(a==='back'){
+   if(preview){go(list[Math.max(0,list.indexOf(state)-1)],true);return;}
+   state=S.hist.pop()||'home';render(true);return;
+ }
+ if(a==='save-rate'){
+   const f=document.querySelector('#rate');const v=f?.valueAsNumber;if(f&&!f.reportValidity())return;if(!Number.isFinite(v)||v<0||v>30)return;
+   S.rate=v;render();N.announce.textContent='Ставка для новых заказов сохранена';openDialog('Ставка сохранена',v+'% для новых заказов. Согласованные сметы не изменены.','Готово','dismiss');return;
+ }
+ makeInteractive();
+ if(a.startsWith('slot-')){S.slot=a.slice(5);render();N.app.querySelector('[data-action="'+a+'"]')?.focus();return;}
+ switch(a){
+ case 'home':go('home');break;
+ case 'pick-m':case 'pick-c':
+  if(S.paid&&!S.accepted&&!S.refunded){go(S.submitted?'handover':'estimate');break;}
+  Object.assign(S,initial,{rate:S.rate,dealRate:S.rate,hist:[],kind:a==='pick-c'?'c':'m'});go('estimate');break;
+ case 'pay':
+  openDialog('Оплата через Kaspi','Стоимость заказа '+KZT(WORK)+'. В реальном сервисе после оплаты деньги получает платформа; этот экран не проводит платёж.','Показать успешную оплату','do-pay');break;
+ case 'do-pay':N.dlg.close();if(!S.refunded&&!S.accepted)S.paid=true;render(true);break;
+ case 'order':go(S.paid&&(S.submitted||S.accepted||S.refunded)?'handover':'estimate');break;
+ case 'submit':if(S.paid&&!S.refunded){S.submitted=true;go('handover');}break;
+ case 'handover':go(S.submitted?'handover':'estimate');break;
+ case 'inspection':go(S.submitted?'inspection':'estimate');break;
+ case 'inspect-tab':go(S.visit?'report':S.submitted?'inspection':'estimate');break;
+ case 'book':
+  if(S.refunded||S.accepted||!S.submitted)break;
+  if(S.visit){go('report');break;}
+  openDialog('Выезд в '+S.slot,'Отдельная услуга '+KZT(CHECK)+'. Оплата работы не изменится.','Подтвердить выезд','do-book');break;
+ case 'do-book':N.dlg.close();if(!S.refunded&&!S.accepted&&S.submitted){S.visit=true;S.issue=true;go('report');}break;
+ case 'claim':
+  if(!S.submitted)break;S.issue=true;S.claim=true;go('dispute');break;
+ case 'refuse':if(S.claim&&!S.accepted&&!S.refunded){S.refused=true;render(true);}break;
+ case 'repair':if(S.claim&&!S.accepted&&!S.refunded){S.issue=false;S.claim=false;S.refused=false;go('handover');}break;
+ case 'ask-refund':
+  if(S.refused&&S.paid&&!S.accepted&&!S.refunded)openDialog('Отправить на возврат?',KZT(WORK)+' вернутся на исходный платёж после обработки. Выезд учитывается отдельно.','Подтвердить возврат','do-refund');break;
+ case 'do-refund':N.dlg.close();if(S.refused&&S.paid&&!S.accepted){S.refunded=true;S.refundPending=true;render(true);}break;
+ case 'ask-accept':
+  if(!S.paid||!S.submitted||S.refunded||S.accepted)break;
+  if(S.claim){go('dispute');N.announce.textContent='Сначала разрешите открытое замечание';break;}
+  if(S.issue){go('report');N.announce.textContent='Сначала проверьте замечание в отчёте';break;}
+  openDialog('Принять работу?',KZT(WORK)+' уже оплачены. После приёмки мастер сможет запросить выплату. Автоматического перевода нет.','Подтвердить приёмку','do-accept');break;
+ case 'do-accept':
+  N.dlg.close();if(S.paid&&S.submitted&&!S.issue&&!S.claim&&!S.refunded){S.accepted=true;render(true);}break;
+ case 'payout':if(S.accepted)go('payout');break;
+ case 'ask-payout':if(S.accepted&&S.payout==='none'&&!S.refunded)openDialog('Запросить выплату?',KZT(WORK*(100-S.dealRate)/100)+' поступят в обработку финансовой службы. Фактического перевода в макете нет.','Отправить запрос','do-payout');break;
+ case 'do-payout':N.dlg.close();if(S.accepted&&S.payout==='none'&&!S.refunded){S.payout='review';render(true);}break;
+ case 'finish-refund':if(S.refunded&&S.refundPending){S.refundPending=false;render(true);}break;
+ case 'login':go('login');break;
+ case 'send-otp':{const f=document.querySelector('#demo-phone');if(!f?.reportValidity())break;S.otpSent=true;render(true);break;}
+ case 'confirm-otp':{const f=document.querySelector('#demo-otp');if(!f?.reportValidity())break;S.otpError=f.value!=='2468';S.signed=!S.otpError;render(true);break;}
+ case 'wa-connect':S.wa='await';S.waTest=false;render(true);break;
+ case 'wa-confirm':if(S.wa==='await'){S.wa='connected';render(true);}break;
+ case 'wa-test':if(S.wa==='connected'){S.waTest=true;render(true);}break;
+ case 'wa-disconnect':S.wa='off';S.waTest=false;render(true);break;
+ }
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.view){go(b.dataset.view,true);return;}if(b.dataset.action)act(b.dataset.action);});
+N.selector.addEventListener('change',e=>go(e.target.value,true));
+render();
+</script></body></html>
