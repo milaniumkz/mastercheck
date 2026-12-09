@@ -1,0 +1,2356 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "МастерЧек · API первой поставки",
+    "version": "1.1.0",
+    "description": "Контракт-ориентир для реализации, не работающий API. Суммы в тиынах. Источники истины — серверный реестр и подтверждённое событие/сверка банка. WhatsApp, Kaspi и цифровая проверка выключены до утверждённого подключения. Демо использует отдельный 4-значный тестовый код; реальный OTP шестизначный."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Относительный путь; хост и окружение задаются при развёртывании."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/auth/otp/challenges": {
+      "post": {
+        "operationId": "startOtp",
+        "summary": "Запросить код WhatsApp",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [],
+        "description": "Одинаковый ответ для зарегистрированных и новых номеров; ограничения по номеру, IP и устройству.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtpChallenge"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/otp/verify": {
+      "post": {
+        "operationId": "verifyOtp",
+        "summary": "Проверить одноразовый код",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpVerify"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/roles": {
+      "get": {
+        "operationId": "getMyRoles",
+        "summary": "Роли текущего аккаунта",
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Roles"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/specialist-application": {
+      "get": {
+        "operationId": "getApplication",
+        "summary": "Загрузить текущий черновик мастера",
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/specialist-application/steps/{step}": {
+      "patch": {
+        "operationId": "saveApplicationStep",
+        "summary": "Сохранить виды работ или портфолио с контролем версии",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        ],
+        "description": "Для step=work требуется workIds, для step=portfolio требуется portfolio. Настоящие документы не загружаются в этот маршрут.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationStep"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/specialist-application/identity-checks": {
+      "post": {
+        "operationId": "beginIdentity",
+        "summary": "Открыть утверждённую проверку личности",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/specialist-application/submissions": {
+      "post": {
+        "operationId": "submitApplication",
+        "summary": "Отправить анкету на проверку",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionGuard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "post": {
+        "operationId": "createJob",
+        "summary": "Создать заявку в доступном городе",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewJob"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{id}": {
+      "get": {
+        "operationId": "getJob",
+        "summary": "Получить доступную текущей роли заявку",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/estimates": {
+      "post": {
+        "operationId": "createEstimate",
+        "summary": "Создать версию сметы",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Estimate"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/estimates/{id}/consents": {
+      "post": {
+        "operationId": "consentEstimate",
+        "summary": "Подтвердить точную версию сметы своей ролью",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionGuard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Estimate"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/payment-intents": {
+      "post": {
+        "operationId": "createWorkPayment",
+        "summary": "Создать счёт Kaspi по согласованной сумме",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "description": "Сумму и получателя определяет сервер из согласованной версии. Клиентский браузерный возврат не подтверждает платёж.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionGuard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentIntent"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/payments/{id}": {
+      "get": {
+        "operationId": "getPayment",
+        "summary": "Проверить подтверждённый статус оплаты",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentIntent"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/handovers": {
+      "post": {
+        "operationId": "submitHandover",
+        "summary": "Передать результат после подтверждённой оплаты",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Handover"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/acceptances": {
+      "post": {
+        "operationId": "acceptHandover",
+        "summary": "Принять работу явным решением заказчика",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "description": "Нет автоматической приёмки. Частичная сумма только по согласованному решению; доступность выплаты проверяется отдельно.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Acceptance"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/inspections": {
+      "post": {
+        "operationId": "bookInspection",
+        "summary": "Забронировать и отдельно оплатить выезд",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionBook"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inspection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/inspection-quotes": {
+      "get": {
+        "operationId": "getInspectionQuote",
+        "summary": "Получить цену и слоты отдельной услуги",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/inspections/{id}/reports": {
+      "post": {
+        "operationId": "submitReport",
+        "summary": "Создать версию отчёта или акта",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "description": "Только назначенный проверяющий. Отчёт не принимает заказ и не меняет платёж.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/reports/{id}/document": {
+      "get": {
+        "operationId": "getReport",
+        "summary": "Получить доступную сторонам версию отчёта",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{id}/disputes": {
+      "post": {
+        "operationId": "openDispute",
+        "summary": "Зафиксировать претензию и остановить выплату",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisputeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dispute"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/disputes/{id}/proposals": {
+      "post": {
+        "operationId": "proposeResolution",
+        "summary": "Предложить исправление или финансовое решение",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dispute"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/disputes/{id}/resolutions": {
+      "post": {
+        "operationId": "applyResolution",
+        "summary": "Зафиксировать подтверждённое решение",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Resolution"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dispute"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/payout-requests": {
+      "post": {
+        "operationId": "requestPayout",
+        "summary": "Запросить выплату после приёмки",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "description": "Без явной приёмки, подтверждённой оплаты, одобренного мастера и при споре не создаёт запрос.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payout"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/payout-requests/{id}": {
+      "get": {
+        "operationId": "getPayout",
+        "summary": "Проверить состояние запроса на выплату",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payout"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/admin/payout-requests/{id}/confirmations": {
+      "post": {
+        "operationId": "confirmPayout",
+        "summary": "Подтвердить ручной перевод по доказательству банка",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "description": "Разделение подачи и сверки. Не переводит деньги сам по себе.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutTrace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payout"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/admin/refunds": {
+      "post": {
+        "operationId": "requestRefund",
+        "summary": "Создать запрос возврата исходного платежа",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/admin/commission-rules": {
+      "post": {
+        "operationId": "setCommission",
+        "summary": "Создать правило комиссии для новых смет",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommissionRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionRule"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/payments/webhooks/{provider}": {
+      "post": {
+        "operationId": "paymentWebhook",
+        "summary": "Принять событие провайдера",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        ],
+        "security": [
+          {
+            "providerProof": []
+          }
+        ],
+        "description": "Проверить подпись и принадлежность официальным ключам выбранного провайдера над исходным телом, защитить от дублей. Схема payload добавляется только после подтверждения конкретного контракта.",
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Provider-specific payload; see approved provider contract"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/whatsapp/webhook": {
+      "post": {
+        "operationId": "whatsAppWebhook",
+        "summary": "Принять событие провайдера",
+        "security": [
+          {
+            "providerProof": []
+          }
+        ],
+        "description": "Проверить подпись и принадлежность официальным ключам выбранного провайдера над исходным телом, защитить от дублей. Схема payload добавляется только после подтверждения конкретного контракта.",
+        "responses": {
+          "200": {
+            "description": "Операция подтверждена приложением. Банковское зачисление — отдельный статус.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Provider-specific payload; see approved provider contract"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "providerProof": {
+        "type": "apiKey",
+        "name": "Provider-Signature",
+        "in": "header",
+        "description": "Условное имя в контракте. Реальное имя и способ проверки определяет выбранный провайдер."
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "in": "header",
+        "name": "Idempotency-Key",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 128
+        },
+        "description": "Уникальный ключ намерения. Повтор с тем же ключом и другим телом: конфликт."
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Ошибка. Не считать неизвестный результат финансовой операции отказом.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "Money": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "KZT"
+            ]
+          },
+          "amountTiyn": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "currency",
+          "amountTiyn"
+        ],
+        "additionalProperties": false
+      },
+      "VersionGuard": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "OtpStart": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "pattern": "^\\+7[0-9]{10}$"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "whatsapp"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ru",
+              "kk"
+            ]
+          },
+          "consentVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "phone",
+          "channel",
+          "locale",
+          "consentVersion"
+        ],
+        "additionalProperties": false
+      },
+      "OtpChallenge": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "challengeId",
+          "retryAfterSeconds",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "OtpVerify": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        },
+        "required": [
+          "challengeId",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "Tokens": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresInSeconds"
+        ],
+        "additionalProperties": false
+      },
+      "Roles": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": "boolean"
+          },
+          "specialist": {
+            "type": "string",
+            "enum": [
+              "none",
+              "draft",
+              "review",
+              "changes",
+              "approved",
+              "suspended"
+            ]
+          }
+        },
+        "required": [
+          "customer",
+          "specialist"
+        ],
+        "additionalProperties": false
+      },
+      "PortfolioItem": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 140
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          },
+          "categoryId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "mediaIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "categoryId"
+        ],
+        "additionalProperties": false
+      },
+      "Application": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "review",
+              "changes",
+              "approved",
+              "rejected",
+              "suspended"
+            ]
+          },
+          "identity": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "pending",
+              "confirmed",
+              "rejected"
+            ]
+          },
+          "workIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          "portfolio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioItem"
+            }
+          },
+          "requestedChanges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "identity",
+          "workIds",
+          "portfolio",
+          "requestedChanges"
+        ],
+        "additionalProperties": false
+      },
+      "ApplicationStep": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "workIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          "portfolio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioItem"
+            }
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "IdentityStart": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "documentType": {
+            "type": "string",
+            "enum": [
+              "identity_card",
+              "passport"
+            ]
+          },
+          "consentVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "version",
+          "documentType",
+          "consentVersion"
+        ],
+        "additionalProperties": false
+      },
+      "IdentityStatus": {
+        "type": "object",
+        "properties": {
+          "checkId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "rejected"
+            ]
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "checkId",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "NewJob": {
+        "type": "object",
+        "properties": {
+          "cityId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "categoryId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2500
+          },
+          "addressId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "preferredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "cityId",
+          "categoryId",
+          "summary",
+          "scope",
+          "addressId"
+        ],
+        "additionalProperties": false
+      },
+      "Job": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "assigned",
+              "estimate_agreed",
+              "paid",
+              "in_progress",
+              "handover",
+              "accepted",
+              "in_dispute",
+              "cancelled"
+            ]
+          },
+          "estimateId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "paymentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "disputeOpen": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "disputeOpen",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "EstimateInput": {
+        "type": "object",
+        "properties": {
+          "jobVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "acceptanceCriteria": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "amount",
+                "acceptanceCriteria"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "jobVersion",
+          "works"
+        ],
+        "additionalProperties": false
+      },
+      "Estimate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "commissionRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "commission": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "masterNet": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "id",
+          "jobId",
+          "version",
+          "total",
+          "commissionRateBps",
+          "commission",
+          "masterNet"
+        ],
+        "additionalProperties": false
+      },
+      "PaymentIntent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "kaspi"
+            ]
+          },
+          "orderId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "work",
+              "inspection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "expired",
+              "cancelled",
+              "return_pending",
+              "partially_refunded",
+              "refunded",
+              "verification_required"
+            ]
+          },
+          "checkoutUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "orderId",
+          "amount",
+          "purpose",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "Handover": {
+        "type": "object",
+        "properties": {
+          "jobVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2500
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        },
+        "required": [
+          "jobVersion",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "Acceptance": {
+        "type": "object",
+        "properties": {
+          "jobVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "estimateId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "estimateVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "acceptedAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "confirmed": {
+            "const": true
+          },
+          "agreedPartialResolutionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "jobVersion",
+          "estimateId",
+          "estimateVersion",
+          "acceptedAmount",
+          "confirmed"
+        ],
+        "additionalProperties": false
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "availableSlotIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "price",
+          "availableSlotIds",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "InspectionBook": {
+        "type": "object",
+        "properties": {
+          "jobVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quoteId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "slotId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "jobVersion",
+          "quoteId",
+          "slotId"
+        ],
+        "additionalProperties": false
+      },
+      "Inspection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "reserved",
+              "paid",
+              "assigned",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "paymentIntentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "InspectionReport": {
+        "type": "object",
+        "properties": {
+          "inspectionVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lineId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "not_tested"
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "lineId",
+                "result",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "inspectionVersion",
+          "checklist",
+          "evidenceIds",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "Report": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "report",
+              "nonconformance_act"
+            ]
+          },
+          "documentUrl": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "DisputeInput": {
+        "type": "object",
+        "properties": {
+          "jobVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2500
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            }
+          }
+        },
+        "required": [
+          "jobVersion",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "Dispute": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "correction",
+              "awaiting_agreement",
+              "return_review",
+              "resolved"
+            ]
+          },
+          "paymentBlocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "paymentBlocked"
+        ],
+        "additionalProperties": false
+      },
+      "Proposal": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "repair",
+              "partial_acceptance",
+              "original_payment_return"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "version",
+          "kind",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "Resolution": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "agreedProposalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "PayoutRequest": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "jobVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "jobId",
+          "jobVersion"
+        ],
+        "additionalProperties": false
+      },
+      "Payout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "review",
+              "transfer_submitted",
+              "confirmed",
+              "rejected",
+              "failed"
+            ]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "bankReferenceMasked": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "PayoutTrace": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "bankReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "verificationEvidenceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "version",
+          "bankReference",
+          "verificationEvidenceId"
+        ],
+        "additionalProperties": false
+      },
+      "RefundRequest": {
+        "type": "object",
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "disputeResolutionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "paymentId",
+          "disputeResolutionId",
+          "amount",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "Refund": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "review",
+              "return_pending",
+              "confirmed",
+              "failed"
+            ]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "paymentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "amount",
+          "paymentId"
+        ],
+        "additionalProperties": false
+      },
+      "CommissionRule": {
+        "type": "object",
+        "properties": {
+          "rateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "categoryId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "rateBps",
+          "effectiveAt"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookReceipt": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

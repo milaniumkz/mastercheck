@@ -10,6 +10,21 @@
 | Макет приложения | [Открыть интерактивный макет](https://milaniumkz.github.io/mastercheck/prototype/) · [Исходный HTML](prototype/index.html) · [Экраны в PDF](docs/design-preview.pdf) |
 | Варианты бренда | [Посмотреть логотипы](assets/logo-concepts.png) · [Исходники и пояснения](assets/branding.md) |
 
+## Комплект для Codex
+
+| Материал | Где открыть |
+| --- | --- |
+| Задание Codex: от первого сквозного сценария до staging | [docs/CODEX-START.md](docs/CODEX-START.md) · [Правила для агента](AGENTS.md) |
+| Карта всех сценариев интерфейса | [docs/design-map.md](docs/design-map.md) |
+| Фронт клиента и мастера | [apps/mobile/](apps/mobile/) · Flutter, исходники, тесты, Android / iOS / Web |
+| Веб-кабинет команды | [Посмотреть демо](https://milaniumkz.github.io/mastercheck/console/) · [console/](console/) |
+| Контракт сервера и проверка выпуска | [OpenAPI](contracts/openapi.json) · [30 сценариев](docs/acceptance-matrix.md) · [Ворота релиза](docs/release-checklist.md) |
+| Выполненные проверки | [Локальный прогон](docs/frontend-verification.md) |
+
+**Быстрый запуск:** мобильное приложение — `cd apps/mobile && flutter pub get && flutter run -d chrome --dart-define=MASTERCHECK_FRONT_MODE=demo`; кабинет — из репозитория `python3 -m http.server 8780`, затем открыть `http://localhost:8780/console/`.
+
+Демонстрационный OTP — `2468`. Рабочих секретов и интеграций здесь нет; мобильная release-сборка не допускает демонстрационные операции. Подключать реальные платежи, документы и каналы можно после серверной реализации, проверки и отдельного допуска, описанного в задании Codex.
+
 ## Регистрация клиента и мастера · версия 1.1
 
 [Пройти регистрацию в макете](https://milaniumkz.github.io/mastercheck/prototype/?screen=roles) · [Шесть экранов регистрации в PDF](docs/onboarding-preview.pdf) · [Обзор регистрации](assets/onboarding-preview.png) · [Матрица из 30 сценариев](docs/acceptance-matrix.md).
