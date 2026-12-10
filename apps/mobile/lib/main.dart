@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'controller.dart';
 import 'domain.dart';
+import 'staging.dart';
+import 'provider_login.dart';
 
 const _forest = Color(0xff102f28);
 const _green = Color(0xff087251);
@@ -33,7 +35,7 @@ class MasterCheckApp extends StatelessWidget {
     final scheme = ColorScheme.fromSeed(seedColor: _green, brightness: Brightness.light,
       primary: _green, surface: _white, onSurface: _ink);
     return MaterialApp(
-      title: 'МастерЧек', debugShowCheckedModeBanner: false, restorationScopeId: 'mastercheck-demo',
+      title: 'МастерЧек', debugShowCheckedModeBanner: false, restorationScopeId: 'mastercheck-$mode',
       theme: ThemeData(
         useMaterial3: true, colorScheme: scheme, scaffoldBackgroundColor: _paper,
         filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
@@ -50,10 +52,12 @@ class MasterCheckApp extends StatelessWidget {
           filled: true, fillColor: _white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
-      // Supply a real server-backed front and remove this build guard as its own
-      // reviewed production task. No fake payment/OTP client ships as a release.
-      home: kReleaseMode || mode != 'demo' ? const _DisabledRelease() :
-          _Home(controller: controller),
+      home: switch (mode) {
+        'demo' when !kReleaseMode => _Home(controller: controller),
+        'staging' when !kReleaseMode => const StagingHome(),
+        'provider-auth' => const ProviderLogin(),
+        _ => const _DisabledRelease(),
+      },
     );
   }
 }
@@ -209,7 +213,7 @@ class _HomeState extends State<_Home> with RestorationMixin {
   List<Widget> _identity(bool code) => [
     _Heading(c.targetRole == AccountRole.client ? 'Вход для клиента' : 'Вход для мастера',
       code ? 'Код из WhatsApp' : 'Вход по телефону',
-      code ? 'Тестовый код: 2468. Сообщение не отправлено.' : 'Номер не сохраняется и не передаётся.'),
+      code ? 'Введите код для демонстрационного входа.' : 'Номер не сохраняется и не передаётся.'),
     TextField(
       key: ValueKey(code ? 'otp-field' : 'phone-field'), controller: code ? _otp : _phone,
       keyboardType: code ? TextInputType.number : TextInputType.phone,

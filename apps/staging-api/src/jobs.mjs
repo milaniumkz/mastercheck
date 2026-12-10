@@ -1,0 +1,177 @@
+import { findService } from './catalog.mjs';
+import { randomUUID } from 'node:crypto';
+import { first } from './db.mjs';
+import { money, requireCondition as check, version } from './support.mjs';
+
+export async function job(db, id, lock = true) {
+  const row = await first(db, 'SELECT * FROM jobs WHERE id = $1' + (lock ? ' FOR UPDATE' : ''), [id]);
+  check(row, 404, 'Job not found');
+  return row;
+}
+
+export function party(row, actor, expected) {
+  const customer = row.customer_id === actor.id;
+  const specialist = row.specialist_id === actor.id;
+  check(expected === 'customer' ? customer : expected === 'specialist' ? specialist : customer || specialist, 403, 'Job access forbidden');
+}
+
+export function state(row, expected) {
+  check(row.status === expected, 409, 'Job state conflict');
+}
+
+export function currentEstimate(db, jobId) {
+  return first(db, 'SELECT * FROM estimates WHERE job_id = $1 ORDER BY version DESC LIMIT 1', [jobId]);
+}
+
+export function move(db, id, status) {
+  return first(db, 'UPDATE jobs SET status = $2, version = version + 1 WHERE id = $1 RETURNING *', [id, status]);
+}
+
+async function jobView(db, row) {
+  const estimate = await currentEstimate(db, row.id);
+  const payment = await first(db, 'SELECT id FROM payments WHERE job_id = $1', [row.id]);
+  return {
+    id: row.id, version: row.version, status: row.status, title: row.details.summary,
+    disputeOpen: row.dispute_open, categoryId: row.category_id,
+    ...(estimate && { estimateId: estimate.id }),
+    ...(payment && { paymentId: payment.id }),
+  };
+}
+
+export async function createJob(db, actor, body) {
+  check(!actor.operator_role, 403, 'Customer account required');
+  check(findService(body.categoryId), 400, 'Выберите услугу из каталога');
+  check(body.cityId === 'pavlodar' && body.addressId === 'synthetic-address', 400, 'Выберите учебный адрес в Павлодаре');
+  const row = await first(db, `
+    INSERT INTO jobs (id, customer_id, category_id, details)
+    VALUES ($1, $2, $3, $4) RETURNING *
+  `, [randomUUID(), actor.id, body.categoryId, JSON.stringify(body)]);
+  return jobView(db, row);
+}
+
+export async function readJob(db, actor, id) {
+  const row = await job(db, id, false);
+  party(row, actor);
+  return jobView(db, row);
+}
+
+export async function assign(db, actor, body, id) {
+  const row = await job(db, id);
+  party(row, actor, 'customer');
+  state(row, 'draft');
+  version(row, body.version);
+  check(body.specialistId !== actor.id, 409, 'A different specialist is required');
+  const approved = await first(db, `
+    SELECT account_id FROM category_approvals JOIN applications USING (account_id)
+    WHERE account_id = $1 AND category_id = $2
+  `, [body.specialistId, row.category_id]);
+  check(approved, 409, 'Мастер ещё не одобрен для этой услуги');
+  return jobView(db, await first(db, `
+    UPDATE jobs SET specialist_id = $2, status = 'assigned', version = version + 1 WHERE id = $1 RETURNING *
+  `, [id, body.specialistId]));
+}
+
+function estimateView(estimate) {
+  return {
+    id: estimate.id, jobId: estimate.job_id, version: estimate.version,
+    total: money(estimate.total_tiyn), commissionRateBps: estimate.rate_bps,
+    commission: money(estimate.commission_tiyn),
+    masterNet: money(BigInt(estimate.total_tiyn) - BigInt(estimate.commission_tiyn)),
+  };
+}
+
+export async function readEstimate(db, actor, id) {
+  const row = await job(db, id, false);
+  party(row, actor);
+  const estimate = await currentEstimate(db, id);
+  check(estimate, 404, 'Estimate not found');
+  return estimateView(estimate);
+}
+
+export async function estimate(db, actor, body, id) {
+  const row = await job(db, id);
+  party(row, actor, 'specialist');
+  state(row, 'assigned');
+  version(row, body.jobVersion);
+  const total = body.works.reduce((sum, work) => sum + BigInt(work.amount.amountTiyn), 0n);
+  check(total >= 2n && total <= BigInt(Number.MAX_SAFE_INTEGER), 400, 'Invalid estimate total');
+  check(body.works.every((work) => work.title.trim() && work.acceptanceCriteria.trim()), 400, 'Work and acceptance criteria required');
+  const prior = await currentEstimate(db, id);
+  const commissionBps = 1200;
+  const commission = (total * BigInt(commissionBps) + 5000n) / 10000n;
+  const entry = await first(db, 'INSERT INTO estimates VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [
+    randomUUID(), id, (prior?.version ?? 0) + 1, JSON.stringify(body.works), total, commissionBps, commission,
+  ]);
+  await move(db, id, 'assigned');
+  return estimateView(entry);
+}
+
+export async function consent(db, actor, body, id) {
+  const entry = await first(db, 'SELECT * FROM estimates WHERE id = $1', [id]);
+  check(entry, 404, 'Estimate not found');
+  const row = await job(db, entry.job_id);
+  party(row, actor);
+  state(row, 'assigned');
+  version(entry, body.version);
+  check((await currentEstimate(db, row.id)).id === id, 409, 'Estimate is no longer current');
+  await db.query('INSERT INTO estimate_consents (estimate_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, actor.id]);
+  const { count } = await first(db, 'SELECT count(*)::int AS count FROM estimate_consents WHERE estimate_id = $1', [id]);
+  if (count === 2) await move(db, row.id, 'estimate_agreed');
+  return estimateView(entry);
+}
+
+export async function startWork(db, actor, body, id) {
+  const row = await job(db, id);
+  party(row, actor, 'specialist');
+  state(row, 'paid');
+  version(row, body.version);
+  return jobView(db, await move(db, id, 'in_progress'));
+}
+
+export async function handover(db, actor, body, id) {
+  const row = await job(db, id);
+  party(row, actor, 'specialist');
+  state(row, 'in_progress');
+  version(row, body.jobVersion);
+  check(body.note.trim(), 400, 'Handover note required');
+  await db.query(`
+    INSERT INTO handovers (id, job_id, note, evidence_ids, revision)
+    SELECT $1, $2, $3, $4, COALESCE(MAX(revision), 0) + 1 FROM handovers WHERE job_id = $2
+  `, [randomUUID(), id, body.note, JSON.stringify(body.evidenceIds ?? [])]);
+  if (row.dispute_open) {
+    await db.query("UPDATE disputes SET status = 'resolved', version = version + 1 WHERE job_id = $1 AND status = 'correction'", [id]);
+    await db.query('UPDATE jobs SET dispute_open = false WHERE id = $1', [id]);
+  }
+  return jobView(db, await move(db, id, 'handover'));
+}
+
+export async function accept(db, actor, body, id) {
+  const row = await job(db, id);
+  party(row, actor, 'customer');
+  state(row, 'handover');
+  version(row, body.jobVersion);
+  const entry = await currentEstimate(db, id);
+  check(body.estimateId === entry.id && body.estimateVersion === entry.version, 409, 'Подтвердите актуальную смету');
+  const accepted = BigInt(body.acceptedAmount.amountTiyn);
+  let proposal;
+  if (body.agreedPartialResolutionId) {
+    proposal = await first(db, `
+      SELECT p.* FROM partial_acceptance_proposals p JOIN disputes d ON d.id = p.dispute_id
+      WHERE p.id::text = $1 AND d.job_id = $2 AND d.status = 'awaiting_agreement' AND p.status = 'pending'
+    `, [body.agreedPartialResolutionId, id]);
+    check(row.dispute_open && proposal && accepted === BigInt(proposal.accepted_tiyn), 409, 'Сумма должна совпасть с предложением');
+  } else {
+    check(!row.dispute_open && accepted === BigInt(entry.total_tiyn), 409, 'Подтвердите полную сумму согласованной сметы');
+  }
+  const commission = proposal ? (accepted * BigInt(entry.rate_bps) + 5000n) / 10000n : BigInt(entry.commission_tiyn);
+  await db.query(`
+    INSERT INTO acceptances (job_id, estimate_id, customer_id, accepted_tiyn, commission_tiyn, partial_proposal_id)
+    VALUES ($1, $2, $3, $4, $5, $6)
+  `, [id, entry.id, actor.id, accepted, commission, proposal?.id ?? null]);
+  if (proposal) {
+    await db.query("UPDATE partial_acceptance_proposals SET status = 'accepted' WHERE id = $1", [proposal.id]);
+    await db.query("UPDATE disputes SET status = 'return_review', version = version + 1 WHERE id = $1", [proposal.dispute_id]);
+    return jobView(db, await move(db, id, 'handover'));
+  }
+  return jobView(db, await move(db, id, 'accepted'));
+}

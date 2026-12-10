@@ -1,0 +1,16 @@
+services:
+  app:
+    build:
+      args:
+        MASTERCHECK_WEB_BUILD: provider-auth-web
+    environment:
+      MASTERCHECK_STAGE: provider-auth
+      MASTERCHECK_ADMIN_PHONE: "${MASTERCHECK_ADMIN_PHONE:?Set in the private provider environment file}"
+      MASTERCHECK_OTP_SECRET: "${MASTERCHECK_OTP_SECRET:?Set in the private provider environment file}"
+      MASTERCHECK_OTP_DAILY_LIMIT: "${MASTERCHECK_OTP_DAILY_LIMIT:-1000}"
+      MASTERCHECK_META_API_VERSION: "${MASTERCHECK_META_API_VERSION:?Set the supported Graph API version}"
+      MASTERCHECK_META_PHONE_ID: "${MASTERCHECK_META_PHONE_ID:?Set the enrolled Meta phone number ID}"
+      MASTERCHECK_META_TOKEN: "${MASTERCHECK_META_TOKEN:?Bind the authorized Meta access token}"
+      MASTERCHECK_META_OTP_TEMPLATE: "${MASTERCHECK_META_OTP_TEMPLATE:?Set the approved WhatsApp authentication template}"
+      MASTERCHECK_META_OTP_LOCALE: "${MASTERCHECK_META_OTP_LOCALE:?Set the template locale}"
+      MASTERCHECK_META_WABA_ID: "${MASTERCHECK_META_WABA_ID:-}"

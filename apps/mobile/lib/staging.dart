@@ -1,0 +1,770 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+
+import 'service_picker.dart';
+
+typedef Json = Map<String, dynamic>;
+
+class StagingHome extends StatefulWidget {
+  const StagingHome({super.key});
+
+  @override
+  State<StagingHome> createState() => _StagingHomeState();
+}
+
+class _StagingHomeState extends State<StagingHome> {
+  final client = http.Client();
+  final code = TextEditingController();
+  final specialistId = TextEditingController();
+  final jobId = TextEditingController();
+  final commandKeys = <String, String>{};
+  String phone = '+70000000001';
+  String? challenge;
+  String? accessToken;
+  bool specialist = false;
+  bool busy = false;
+  String? error;
+  Json? application;
+  List<Service> services = [];
+  Service? selectedWork;
+  Service? selectedJob;
+  final scope = TextEditingController();
+  final portfolioDescription = TextEditingController();
+  Json? order;
+  Json? estimate;
+  Json? payment;
+  Json? payout;
+  Json? dispute;
+  List<Json> disputePhotos = [];
+  Json? inspection;
+  Json? lastInspectionRefund;
+  Json? inspectionQuote;
+  String? inspectionSlot;
+  final disputeReason = TextEditingController();
+  final partialAmount = TextEditingController();
+
+  @override
+  void dispose() {
+    client.close();
+    code.dispose();
+    specialistId.dispose();
+    jobId.dispose();
+    disputeReason.dispose();
+    partialAmount.dispose();
+    scope.dispose();
+    portfolioDescription.dispose();
+    super.dispose();
+  }
+
+  Future<Json> api(String path, {Json? body, String? method}) async {
+    final verb = method ?? (body == null ? 'GET' : 'POST');
+    const configuredOrigin = String.fromEnvironment('MASTERCHECK_API_ORIGIN');
+    final Uri origin;
+    if (configuredOrigin.isEmpty && kIsWeb) {
+      origin = Uri.base;
+    } else {
+      final configured = Uri.tryParse(configuredOrigin);
+      if (configured == null ||
+          configured.scheme != 'https' ||
+          !configured.hasAuthority ||
+          configured.userInfo.isNotEmpty ||
+          configured.hasQuery ||
+          configured.hasFragment ||
+          (configured.path.isNotEmpty && configured.path != '/')) {
+        throw StateError('Укажите HTTPS-адрес API при сборке');
+      }
+      origin = configured;
+    }
+    final request = http.Request(verb, origin.resolve(path));
+    final token = accessToken;
+    if (token != null) request.headers['authorization'] = 'Bearer $token';
+    if (body != null) {
+      final encoded = jsonEncode(body);
+      final random = Random.secure();
+      final key = commandKeys.putIfAbsent(
+          '$verb $path $encoded',
+          () => List.generate(24,
+                  (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'))
+              .join());
+      request.headers
+          .addAll({'content-type': 'application/json', 'idempotency-key': key});
+      request.body = encoded;
+    }
+    final response = await http.Response.fromStream(
+        await client.send(request).timeout(const Duration(seconds: 15)));
+    final payload = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
+    if (response.statusCode >= 400) {
+      throw StateError((payload['message'] ?? payload['title'])?.toString() ??
+          'Ошибка запроса');
+    }
+    return payload;
+  }
+
+  Future<void> perform(Future<void> Function() operation) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await operation();
+    } catch (exception) {
+      if (mounted)
+        error = exception is StateError
+            ? exception.message
+            : 'Не удалось выполнить запрос';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget action(String label, Future<void> Function() operation) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: FilledButton(
+            onPressed: busy ? null : () => perform(operation),
+            child: Text(label)),
+      );
+
+  Widget field(TextEditingController controller, String label) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: TextField(
+            controller: controller,
+            decoration: InputDecoration(labelText: label)),
+      );
+
+  Widget details(String text) => Semantics(
+        key: ValueKey(text),
+        container: true,
+        label: text,
+        excludeSemantics: true,
+        child: SelectableText(text),
+      );
+
+  Future<void> loadServices() async {
+    if (services.isNotEmpty) return;
+    final catalog = await api('/catalog/services');
+    services = [
+      for (final group in catalog['groups'] as List)
+        for (final service in group['services'] as List)
+          (
+            id: service['id'] as String,
+            name: service['name'] as String,
+            group: group['name'] as String,
+            searchTerms: group['searchTerms'] as String? ?? ''
+          ),
+    ];
+  }
+
+  Future<void> selectService({required bool forApplication}) async {
+    await loadServices();
+    if (!mounted) return;
+    final selected = await showServicePicker(context, services);
+    if (selected == null) return;
+    if (forApplication) {
+      selectedWork = selected;
+      final portfolio = application?['portfolio'] as List? ?? [];
+      final existing =
+          portfolio.where((item) => item['categoryId'] == selected.id);
+      portfolioDescription.text =
+          existing.isEmpty ? '' : existing.first['description'] as String;
+    } else {
+      selectedJob = selected;
+    }
+  }
+
+  String serviceName(Object? id) {
+    for (final service in services) {
+      if (service.id == id) return service.name;
+    }
+    return id?.toString() ?? '';
+  }
+
+  Future<void> refreshApplication() async {
+    application = await api('/me/specialist-application');
+  }
+
+  Future<void> refreshOrder() async {
+    final refreshed = await api('/jobs/${jobId.text.trim()}');
+    if (order?['id'] != refreshed['id']) {
+      payout = null;
+      inspectionQuote = null;
+    }
+    final activeDispute = refreshed['disputeOpen'] == true
+        ? await api('/staging/jobs/${refreshed['id']}/dispute')
+        : null;
+    order = refreshed;
+    dispute = activeDispute;
+    if (activeDispute == null) {
+      disputePhotos = [];
+    } else {
+      await loadDisputePhotos(activeDispute['id'] as String);
+    }
+    final visit = await api('/staging/jobs/${refreshed['id']}/inspection');
+    inspection = visit['id'] == null ? null : visit;
+    lastInspectionRefund = visit['lastRefund'] as Json?;
+    estimate = refreshed['estimateId'] == null
+        ? null
+        : await api('/staging/jobs/${refreshed['id']}/estimate');
+    payment = refreshed['paymentId'] == null
+        ? null
+        : await api('/payments/${refreshed['paymentId']}');
+  }
+
+  Future<void> loadDisputePhotos(String id) async {
+    final result = await api('/staging/disputes/$id/evidence');
+    disputePhotos = (result['items'] as List).cast<Json>();
+  }
+
+  Future<void> addDisputePhoto(String id) async {
+    final photo = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      imageQuality: 75,
+      requestFullMetadata: false,
+    );
+    if (photo == null) return;
+    if (await photo.length() > 1024 * 1024) {
+      throw StateError('Выберите фотографию JPEG или PNG размером до 1 МБ.');
+    }
+    await api('/staging/disputes/$id/evidence', body: {
+      'imageBase64': base64Encode(await photo.readAsBytes()),
+    });
+    await loadDisputePhotos(id);
+  }
+
+  Future<void> previewDisputePhoto(String id) async {
+    final result = await api('/staging/evidence/$id');
+    final bytes = base64Decode(result['imageBase64'] as String);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Фото к претензии'),
+        content: SizedBox(
+          width: 400,
+          height: 300,
+          child: InteractiveViewer(
+              child: Image.memory(bytes, fit: BoxFit.contain)),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Закрыть')),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> signIn() => [
+        DropdownButtonFormField<String>(
+          initialValue: phone,
+          decoration:
+              const InputDecoration(labelText: 'Учебная учётная запись'),
+          items: const [
+            DropdownMenuItem(value: '+70000000001', child: Text('Заказчик')),
+            DropdownMenuItem(value: '+70000000002', child: Text('Мастер')),
+          ],
+          onChanged: busy
+              ? null
+              : (value) => setState(() {
+                    phone = value!;
+                    challenge = null;
+                    code.clear();
+                    commandKeys.clear();
+                  }),
+        ),
+        if (challenge == null)
+          action('Получить учебный код', () async {
+            final result = await api('/auth/otp/challenges', body: {
+              'phone': phone,
+              'channel': 'whatsapp',
+              'locale': 'ru',
+              'consentVersion': 'stage-1',
+            });
+            code.clear();
+            challenge = result['challengeId'] as String;
+          })
+        else ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: TextField(
+              controller: code,
+              keyboardType: TextInputType.number,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Одноразовый код'),
+            ),
+          ),
+          action('Войти', () async {
+            final result = await api('/auth/otp/verify',
+                body: {'challengeId': challenge, 'code': code.text.trim()});
+            accessToken = result['accessToken'] as String;
+            await loadServices();
+            specialist = phone.endsWith('02');
+            if (specialist) await refreshApplication();
+          }),
+        ],
+      ];
+
+  Future<void> switchRole() async {
+    if (!specialist) await refreshApplication();
+    specialist = !specialist;
+    order = null;
+    estimate = null;
+    payment = null;
+    payout = null;
+    inspection = null;
+    lastInspectionRefund = null;
+    inspectionQuote = null;
+    jobId.clear();
+  }
+
+  List<Widget> applicationControls() {
+    final draft = application;
+    return [
+      const Text('Анкета мастера'),
+      if (draft != null)
+        details(
+            'Анкета: ${draft['id']} · версия ${draft['version']} · ${draft['status']}'),
+      action('Обновить анкету', refreshApplication),
+      if (draft != null)
+        for (final id in draft['workIds'] as List)
+          details(
+              '${serviceName(id)}${(draft['portfolio'] as List).any((item) => item['categoryId'] == id) ? ' · портфолио добавлено' : ''}'),
+      if (draft?['status'] == 'approved')
+        action('Добавить новые услуги', () async {
+          application = await api('/staging/application/expansion',
+              body: {'version': draft!['version']});
+        }),
+      if (draft != null)
+        for (final reason in draft['requestedChanges'] as List)
+          details('Замечание модератора: $reason'),
+      if (['draft', 'changes'].contains(draft?['status'])) ...[
+        action('Подтвердить учебный документ', () async {
+          await api('/me/specialist-application/identity-checks', body: {
+            'version': draft!['version'],
+            'documentType': 'identity_card',
+            'consentVersion': 'stage-1',
+          });
+          await refreshApplication();
+        }),
+        action('Выбрать услугу для анкеты',
+            () => selectService(forApplication: true)),
+        if (selectedWork case final Service work) ...[
+          details('Выбранная услуга: ${work.name}'),
+          if (!(draft!['workIds'] as List).contains(work.id))
+            action('Добавить услугу в анкету', () async {
+              application = await api('/me/specialist-application/steps/works',
+                  method: 'PATCH',
+                  body: {
+                    'version': draft['version'],
+                    'workIds': [...draft['workIds'] as List, work.id],
+                  });
+            })
+          else ...[
+            field(portfolioDescription, 'Описание примера работы'),
+            action('Добавить учебное портфолио', () async {
+              final description = portfolioDescription.text.trim();
+              application = await api(
+                  '/me/specialist-application/steps/portfolio',
+                  method: 'PATCH',
+                  body: {
+                    'version': draft['version'],
+                    'portfolio': [
+                      ...(draft['portfolio'] as List)
+                          .where((item) => item['categoryId'] != work.id),
+                      {
+                        'title': work.name,
+                        'description': description.isEmpty
+                            ? 'Учебный пример'
+                            : description,
+                        'categoryId': work.id
+                      },
+                    ],
+                  });
+            }),
+          ],
+        ],
+        action('Отправить анкету', () async {
+          application = await api('/me/specialist-application/submissions',
+              body: {'version': draft!['version']});
+        }),
+      ],
+    ];
+  }
+
+  String formatTiyn(int value) {
+    final remainder = value % 100;
+    return remainder == 0
+        ? '${value ~/ 100}'
+        : '${value ~/ 100},${remainder.toString().padLeft(2, '0')}';
+  }
+
+  String slotLabel(String slot) {
+    final label = RegExp(r'^(\d{4}-\d{2}-\d{2})-1000Z$').firstMatch(slot);
+    return label == null ? slot : '${label.group(1)} · 15:00 (Павлодар)';
+  }
+
+  List<Widget> jobControls() {
+    final current = order;
+    final agreed = estimate;
+    final partial = dispute?['partialProposal'] as Json?;
+    final path = '/jobs/${current?['id']}';
+    final stagePath = '/staging$path';
+    final version = current?['version'];
+    final state = current?['status'];
+    return [
+      const Text('Заявки'),
+      if (!specialist)
+        action('Выбрать услугу для заявки',
+            () => selectService(forApplication: false)),
+      if (!specialist && selectedJob != null) ...[
+        details('Выбранная услуга: ${selectedJob!.name}'),
+        field(scope, 'Описание заявки'),
+        action('Создать учебную заявку', () async {
+          // One key per explicit creation intent. An uncertain response retains the key.
+          const path = '/jobs';
+          final created = await api(path, body: {
+            'cityId': 'pavlodar',
+            'categoryId': selectedJob!.id,
+            'addressId': 'synthetic-address',
+            'summary': selectedJob!.name,
+            'scope': scope.text.trim().isEmpty
+                ? selectedJob!.name
+                : scope.text.trim(),
+          });
+          commandKeys.removeWhere((key, _) => key.startsWith('POST $path '));
+          jobId.text = created['id'] as String;
+          await refreshOrder();
+        }),
+      ],
+      field(jobId, 'ID заявки'),
+      action('Открыть заявку', refreshOrder),
+      if (current != null) ...[
+        details('Заявка: ${current['id']} · $state'),
+        details('Услуга: ${serviceName(current['categoryId'])}'),
+        if (agreed != null)
+          details(
+              'Смета: ${agreed['total']['amountTiyn']} тиын · версия ${agreed['version']}'),
+        if (payment != null)
+          details('Счёт: ${payment!['id']} · ${payment!['status']}'),
+        if (payout != null)
+          details(
+              'Выплата: ${payout!['id']} · версия ${payout!['version']} · ${payout!['status']}'),
+        if (!specialist && state == 'draft') ...[
+          field(specialistId, 'ID одобренного мастера'),
+          action('Назначить мастера', () async {
+            await api('$stagePath/assignment', body: {
+              'version': version,
+              'specialistId': specialistId.text.trim()
+            });
+            await refreshOrder();
+          }),
+        ],
+        if (specialist && state == 'assigned' && agreed == null)
+          action('Предложить смету 40 000 ₸', () async {
+            await api('$path/estimates', body: {
+              'jobVersion': version,
+              'works': [
+                {
+                  'title': serviceName(current['categoryId']),
+                  'acceptanceCriteria': 'Выполнена согласованная работа',
+                  'amount': {'currency': 'KZT', 'amountTiyn': 4000000},
+                }
+              ],
+            });
+            await refreshOrder();
+          }),
+        if (state == 'assigned' && agreed != null)
+          action('Согласовать смету', () async {
+            await api('/estimates/${agreed['id']}/consents',
+                body: {'version': agreed['version']});
+            await refreshOrder();
+          }),
+        if (!specialist && state == 'estimate_agreed' && payment == null)
+          action('Выставить учебный счёт', () async {
+            await api('$path/payment-intents', body: {'version': version});
+            await refreshOrder();
+          }),
+        if (specialist && state == 'paid')
+          action('Начать работу', () async {
+            await api('$stagePath/work-start', body: {'version': version});
+            await refreshOrder();
+          }),
+        if (specialist && state == 'in_progress')
+          action('Сдать работу', () async {
+            await api('$path/handovers', body: {
+              'jobVersion': version,
+              'note': 'Учебная сборка завершена'
+            });
+            await refreshOrder();
+          }),
+        if (lastInspectionRefund != null)
+          details(
+              'Возврат за выезд подтверждён: ${formatTiyn(lastInspectionRefund!['amount']['amountTiyn'] as int)} ₸'),
+        if (inspection != null) ...[
+          details(
+              'Выезд: ${inspection!['id']} · версия ${inspection!['version']} · ${inspection!['status']}'),
+          details('Счёт выезда: ${inspection!['paymentIntentId']}'),
+          if (inspection!['refund'] case final Map refund)
+            details('Возврат за выезд: ${refund['id']} · ${refund['status']}'),
+          if (inspection!['slotId'] case final String slot)
+            details('Время выезда: ${slotLabel(slot)}'),
+          if (inspection!['report'] case final Map report)
+            details('Отчёт выезда: ${report['result']} · ${report['summary']}'),
+        ],
+        if (!specialist &&
+            state == 'handover' &&
+            (inspection == null ||
+                ['reserved', 'paid'].contains(inspection!['status']))) ...[
+          action(
+              inspection == null
+                  ? 'Узнать цену выезда'
+                  : 'Выбрать другое время выезда', () async {
+            final quote =
+                await api('/inspection-quotes?jobId=${current['id']}');
+            final slots = (quote['availableSlotIds'] as List).cast<String>();
+            inspectionQuote = quote;
+            inspectionSlot = slots.isEmpty ? null : slots.first;
+          }),
+          if (inspectionQuote case final Json quote) ...[
+            if (inspection == null)
+              details('Цена выезда: ${quote['price']['amountTiyn']} тиын'),
+            if (inspectionSlot == null)
+              const Text('Свободных слотов пока нет')
+            else ...[
+              DropdownButtonFormField<String>(
+                key: ValueKey(quote['id']),
+                initialValue: inspectionSlot,
+                decoration: const InputDecoration(labelText: 'Время выезда'),
+                items: [
+                  for (final slot
+                      in (quote['availableSlotIds'] as List).cast<String>())
+                    DropdownMenuItem(value: slot, child: Text(slotLabel(slot))),
+                ],
+                onChanged: busy
+                    ? null
+                    : (slot) => setState(() => inspectionSlot = slot),
+              ),
+              action(
+                  inspection == null
+                      ? 'Забронировать выезд'
+                      : 'Перенести выезд', () async {
+                final selection = {
+                  'quoteId': quote['id'],
+                  'slotId': inspectionSlot
+                };
+                final visit = inspection;
+                if (visit == null) {
+                  await api('$path/inspections',
+                      body: {...selection, 'jobVersion': version});
+                } else {
+                  await api('/staging/inspections/${visit['id']}/reschedule',
+                      body: {...selection, 'version': visit['version']});
+                }
+                inspectionQuote = null;
+                await refreshOrder();
+              }),
+            ],
+          ],
+        ],
+        if (!specialist && ['reserved', 'paid'].contains(inspection?['status']))
+          action(
+              inspection?['status'] == 'paid'
+                  ? 'Отменить выезд и запросить возврат'
+                  : 'Отменить неоплаченный выезд', () async {
+            final visit = inspection!;
+            await api('/staging/inspections/${visit['id']}/cancellation',
+                body: {'version': visit['version']});
+            inspectionQuote = null;
+            await refreshOrder();
+          }),
+        if (dispute != null && current['disputeOpen'] == true)
+          details(
+              'Претензия: ${dispute!['reason']} · ${dispute!['status']} · ${dispute!['id']} · версия ${dispute!['version']}'),
+        if (specialist &&
+            dispute?['status'] == 'open' &&
+            current['disputeOpen'] == true) ...[
+          field(partialAmount, 'Принятая стоимость, ₸'),
+          action('Предложить частичную приёмку', () async {
+            final input = partialAmount.text.trim().replaceAll(',', '.');
+            final parsed =
+                RegExp(r'^(\d{1,12})(?:\.(\d{1,2}))?$').firstMatch(input);
+            if (parsed == null)
+              throw StateError(
+                  'Введите сумму в тенге, не более двух знаков после запятой');
+            final tiyn = int.parse(parsed.group(1)!) * 100 +
+                int.parse((parsed.group(2) ?? '').padRight(2, '0'));
+            await api('/disputes/${dispute!['id']}/proposals', body: {
+              'version': dispute!['version'],
+              'kind': 'partial_acceptance',
+              'reason': 'Предлагаю согласовать стоимость выполненной части',
+              'amount': {'currency': 'KZT', 'amountTiyn': tiyn},
+            });
+            partialAmount.clear();
+            await refreshOrder();
+          }),
+        ],
+        if (partial != null &&
+            agreed != null &&
+            current['disputeOpen'] == true) ...[
+          details(
+              'Частичная приёмка: ${formatTiyn(partial['acceptedAmount']['amountTiyn'] as int)} ₸'),
+          details(
+              'К возврату: ${formatTiyn((agreed['total']['amountTiyn'] as int) - (partial['acceptedAmount']['amountTiyn'] as int))} ₸'),
+          if (dispute?['status'] == 'return_review')
+            const Text('Ожидается согласование и сверка возврата')
+          else if (!specialist &&
+              dispute?['status'] == 'awaiting_agreement') ...[
+            action('Подтвердить частичную приёмку', () async {
+              await api('$path/acceptances', body: {
+                'jobVersion': version,
+                'estimateId': agreed['id'],
+                'estimateVersion': agreed['version'],
+                'acceptedAmount': partial['acceptedAmount'],
+                'agreedPartialResolutionId': partial['id'],
+                'confirmed': true,
+              });
+              await refreshOrder();
+            }),
+            action('Отклонить предложение', () async {
+              await api('/staging/disputes/${dispute!['id']}/decline-partial',
+                  body: {'version': dispute!['version']});
+              await refreshOrder();
+            }),
+          ],
+        ],
+        if (dispute != null && current['disputeOpen'] == true) ...[
+          for (final (index, photo) in disputePhotos.indexed)
+            action('Открыть фото ${index + 1}',
+                () => previewDisputePhoto(photo['id'] as String)),
+          if (!specialist && disputePhotos.length < 3)
+            action('Добавить фото к претензии',
+                () => addDisputePhoto(dispute!['id'] as String)),
+        ],
+        if (!specialist &&
+            state == 'handover' &&
+            current['disputeOpen'] == false) ...[
+          field(disputeReason, 'Причина претензии'),
+          action('Подать претензию', () async {
+            await api('$path/disputes', body: {
+              'jobVersion': version,
+              'reason': disputeReason.text.trim(),
+            });
+            disputeReason.clear();
+            await refreshOrder();
+          }),
+        ],
+        if (specialist &&
+            current['disputeOpen'] == true &&
+            dispute?['status'] == 'open')
+          action('Взять на исправление', () async {
+            await api('/disputes/${dispute!['id']}/proposals', body: {
+              'version': dispute!['version'],
+              'kind': 'repair',
+              'reason': 'Исправлю замечания и сдам работу повторно',
+            });
+            await refreshOrder();
+          }),
+        if (specialist &&
+            current['disputeOpen'] == true &&
+            dispute?['status'] == 'open')
+          action('Передать на проверку возврата', () async {
+            await api('/staging/disputes/${dispute!['id']}/return-review',
+                body: {
+                  'version': dispute!['version'],
+                  'reason': 'Исправление невозможно',
+                });
+            await refreshOrder();
+          }),
+        if (!specialist &&
+            state == 'handover' &&
+            agreed != null &&
+            current['disputeOpen'] == false)
+          action('Подтвердить приёмку', () async {
+            await api('$path/acceptances', body: {
+              'jobVersion': version,
+              'estimateId': agreed['id'],
+              'estimateVersion': agreed['version'],
+              'acceptedAmount': agreed['total'],
+              'confirmed': true,
+            });
+            await refreshOrder();
+          }),
+        if (specialist && state == 'accepted' && payout == null)
+          action('Запросить выплату', () async {
+            payout = await api('/payout-requests',
+                body: {'jobId': current['id'], 'jobVersion': version});
+          }),
+        if (payout != null)
+          action('Обновить статус выплаты', () async {
+            payout = await api('/payout-requests/${payout!['id']}');
+          }),
+      ],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: const Text('МастерЧек · Staging'),
+          actions: [
+            if (accessToken != null)
+              TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => setState(() {
+                            accessToken = null;
+                            challenge = null;
+                            application = null;
+                            order = null;
+                            estimate = null;
+                            payment = null;
+                            payout = null;
+                            inspection = null;
+                            lastInspectionRefund = null;
+                            inspectionQuote = null;
+                            dispute = null;
+                            disputePhotos = [];
+                            error = null;
+                            selectedWork = null;
+                            selectedJob = null;
+                            scope.clear();
+                            portfolioDescription.clear();
+                            code.clear();
+                            jobId.clear();
+                            specialistId.clear();
+                            commandKeys.clear();
+                          }),
+                  child: const Text('Выйти')),
+          ],
+        ),
+        body: Center(
+            child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                  'Синтетические данные · учебный код · без реальных платежей'),
+              if (error != null)
+                Semantics(liveRegion: true, child: Text(error!)),
+              if (accessToken == null)
+                ...signIn()
+              else ...[
+                action(
+                    specialist ? 'Режим клиента' : 'Режим мастера', switchRole),
+                if (specialist) ...applicationControls(),
+                const Divider(),
+                ...jobControls(),
+              ],
+            ],
+          ),
+        )),
+      );
+}

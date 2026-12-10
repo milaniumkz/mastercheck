@@ -6,7 +6,10 @@
 <meta name="color-scheme" content="light">
 <title>МастерЧек · Рабочий кабинет</title>
 <link rel="stylesheet" href="style.css">
-<script type="module" src="app.mjs"></script>
+<script type="module">
+  const staging = new URLSearchParams(location.search).get('mode') === 'staging';
+  import(staging ? './staging.mjs' : './app.mjs');
+</script>
 </head>
 <body>
 <a href="#workspace" class="skip">К содержанию</a>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>МастерЧек · Вход сотрудника</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./provider-auth.mjs"></script>
+</head>
+<body>
+  <main class="section" style="max-width: 32rem; margin: 2rem auto; padding: 1rem">
+    <h1>Вход сотрудника</h1>
+    <form class="card" id="send">
+      <label class="field">Мобильный номер<input name="phone" type="tel" autocomplete="tel" placeholder="+7XXXXXXXXXX" required></label>
+      <button class="action">Получить код в WhatsApp</button>
+    </form>
+    <form class="card" id="verify" hidden>
+      <label class="field">Код из WhatsApp<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <button class="action">Войти</button>
+    </form>
+    <p role="status" id="status"></p>
+    <section class="card">
+      <h2>Подключение провайдеров</h2>
+      <p><a href="https://business.facebook.com/wa/manage/">Открыть WhatsApp Manager</a></p>
+      <p>QR появляется в официальном подключении, если для вашего номера доступен этот способ.</p>
+      <p><a href="https://kaspi.kz/pay">Открыть Kaspi Pay</a></p>
+      <p>Вход кассира и ввод SMS-кода выполняются в Kaspi Pay. Для оплаты из МастерЧека требуется доступ к интеграции кассы.</p>
+      <button class="action" id="check-whatsapp" hidden>Проверить номер и шаблон WhatsApp</button>
+      <p role="status" id="connection-status"></p>
+      <button class="action" id="check-incidents" hidden>Проверить сбои доставки кода</button>
+      <p role="status" id="incident-status"></p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,329 @@
+"""Exercise both staging frontends against a freshly migrated synthetic database."""
+
+import argparse
+import json
+import re
+import struct
+import zlib
+import time
+from uuid import uuid4
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def button(page, label):
+    page.bring_to_front()
+    page.get_by_role("button", name=label, exact=True).click()
+
+
+def textbox(page, label):
+    return page.get_by_role("textbox", name=label, exact=True)
+
+
+def type_flutter(page, label, value):
+    page.bring_to_front()
+    field = textbox(page, label)
+    field.click()
+    focused_input = field.and_(page.locator("input:focus, textarea:focus"))
+    expect(focused_input).to_be_focused()
+    focused_input.fill(value)
+    expect(focused_input).to_have_value(value)
+
+
+def login_mobile(page, base, specialist=False):
+    page.bring_to_front()
+    assert page.goto(base + "/mobile/").ok
+    page.get_by_role("button", name="Enable accessibility").dispatch_event("click", timeout=30_000)
+    if specialist:
+        button(page, "Учебная учётная запись Заказчик")
+        page.get_by_role("menuitem", name="Мастер", exact=True).click()
+    button(page, "Получить учебный код")
+    assert "246810" not in page.locator("body").aria_snapshot()
+    type_flutter(page, "Одноразовый код", "246810")
+    button(page, "Войти")
+    expect(page.get_by_role("button", name="Выйти", exact=True)).to_be_attached()
+
+
+def login_staff(page, base, role):
+    page.bring_to_front()
+    assert page.goto(base + "/console/?mode=staging").ok
+    page.get_by_role("combobox", name="Учётная запись").select_option(role)
+    assert "246810" not in page.locator("body").inner_text()
+    textbox(page, "Одноразовый код").fill("246810")
+    button(page, "Войти")
+
+
+def details(page, pattern):
+    # Flutter may merge selectable status text into a containing group.
+    deadline = time.monotonic() + 8
+    while True:
+        snapshot = page.locator("body").aria_snapshot()
+        result = re.search(pattern, snapshot)
+        if result:
+            return result.groups()
+        if time.monotonic() >= deadline:
+            raise AssertionError(snapshot)
+        time.sleep(0.1)
+
+
+def staff_action(page, title, action, fields):
+    page.bring_to_front()
+    form = page.locator("form").filter(has=page.get_by_role("heading", name=title, exact=True))
+    for label, value in fields.items():
+        form.get_by_label(label, exact=True).fill(value)
+    form.get_by_role("button", name=action, exact=True).click()
+    output = form.get_by_role("status")
+    expect(output).to_contain_text("{")
+    return json.loads(output.text_content())
+
+
+def choose_service(page, purpose, service):
+    button(page, purpose)
+    type_flutter(page, "Поиск услуг", service)
+    page.get_by_text(service, exact=False).last.click()
+
+
+def deliver_order(customer, specialist, sender, reviewer, specialist_id):
+    choose_service(customer, "Выбрать услугу для заявки", "Сборка мебели")
+    button(customer, "Создать учебную заявку")
+    (job_id,) = details(customer, r"Заявка: ([a-f0-9-]+) · draft")
+    type_flutter(customer, "ID одобренного мастера", specialist_id)
+    button(customer, "Назначить мастера")
+    details(customer, r"Заявка: ([a-f0-9-]+) · assigned")
+    type_flutter(specialist, "ID заявки", job_id)
+    button(specialist, "Открыть заявку")
+    button(specialist, "Предложить смету 40 000 ₸")
+    button(specialist, "Согласовать смету")
+    button(customer, "Открыть заявку")
+    button(customer, "Согласовать смету")
+    button(customer, "Выставить учебный счёт")
+    (payment_id,) = details(customer, r"Счёт: ([a-f0-9-]+) · pending")
+
+    operation = "DEMO-" + uuid4().hex[:12].upper()
+    organization = "DEMO-MASTERCHECK"
+    staff_action(sender, "Привязка банковской операции", "Привязать операцию", {
+        "ID счёта": payment_id, "ID операции банка": operation, "ID организации": organization,
+    })
+    paid = staff_action(reviewer, "Подтверждение поступления", "Подтвердить оплату", {
+        "ID счёта": payment_id,
+        "ID события выписки": str(uuid4()),
+        "Сумма в тиынах": "4000000",
+        "ID операции банка": operation, "ID организации": organization, "Статус по выписке": "Processed",
+    })
+    assert paid["status"] == "paid"
+    button(specialist, "Открыть заявку")
+    button(specialist, "Начать работу")
+    button(specialist, "Сдать работу")
+    return job_id, payment_id
+
+
+def photo_fixture():
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    header = struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)
+    pixels = (b"\x00" + bytes([53, 103, 132]) * 16) * 16
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
+
+
+def scenario(browser, base):
+    context = browser.new_context(viewport={"width": 540, "height": 1500})
+    errors = []
+    context.set_default_timeout(8000)
+    pages = [context.new_page() for _ in range(7)]
+    for page in pages:
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+    customer, specialist, moderator, sender, reviewer, inspector, support = pages
+    login_mobile(specialist, base, specialist=True)
+    button(specialist, "Режим клиента")
+    expect(specialist.get_by_role("button", name="Выбрать услугу для заявки")).to_be_attached()
+    button(specialist, "Режим мастера")
+    button(specialist, "Подтвердить учебный документ")
+    choose_service(specialist, "Выбрать услугу для анкеты", "Сборка мебели")
+    button(specialist, "Добавить услугу в анкету")
+    button(specialist, "Добавить учебное портфолио")
+    button(specialist, "Отправить анкету")
+    application_id, application_version = details(specialist, r"Анкета: ([a-f0-9-]+) · версия (\d+) · review")
+    login_staff(moderator, base, "03")
+    textbox(moderator, "ID анкеты").fill(application_id)
+    button(moderator, "Открыть анкету")
+    moderator.get_by_label("Что исправить в анкете").fill("Уточните описание примера")
+    button(moderator, "Вернуть на доработку")
+    expect(moderator.get_by_text("Замечание модератора: Уточните описание примера", exact=True)).to_be_visible()
+    button(specialist, "Обновить анкету")
+    details(specialist, r"Замечание модератора: (Уточните описание примера)")
+    type_flutter(specialist, "Описание примера работы", "Сборка шкафа по чертежу")
+    button(specialist, "Добавить учебное портфолио")
+    button(specialist, "Отправить анкету")
+    details(specialist, r"Анкета: ([a-f0-9-]+) · версия (\d+) · review")
+    button(moderator, "Открыть анкету")
+    button(moderator, "Одобрить выбранную услугу")
+    expect(moderator.get_by_text(re.compile(r"Сборка мебели.*Одобрено"))).to_be_visible()
+    id_text = moderator.get_by_text(re.compile(r"^ID мастера:")).text_content()
+    approval = {"specialistId": id_text.split(": ", 1)[1]}
+
+    login_mobile(customer, base)
+    login_staff(sender, base, "04")
+    login_staff(reviewer, base, "05")
+    job_id, _ = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"])
+    details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
+    button(customer, "Открыть заявку")
+    button(customer, "Узнать цену выезда")
+    details(customer, r"Цена выезда: (500000) тиын")
+    button(customer, "Забронировать выезд")
+    details(customer, r"Выезд: ([a-f0-9-]+) · версия (\d+) · reserved")
+    button(customer, "Выбрать другое время выезда")
+    button(customer, "Перенести выезд")
+    details(customer, r"Выезд: ([a-f0-9-]+) · версия (2) · reserved")
+    button(customer, "Отменить неоплаченный выезд")
+    button(customer, "Узнать цену выезда")
+    button(customer, "Забронировать выезд")
+    visit_id, _ = details(customer, r"Выезд: ([a-f0-9-]+) · версия (\d+) · reserved")
+    (invoice_id,) = details(customer, r"Счёт выезда: ([a-f0-9-]+)")
+    funded = staff_action(reviewer, "Оплата выезда", "Подтвердить оплату выезда", {
+        "ID выезда": visit_id, "ID счёта выезда": invoice_id,
+        "ID события выезда": str(uuid4()), "Сумма выезда в тиынах": "500000",
+    })
+    button(customer, "Открыть заявку")
+    button(customer, "Отменить выезд и запросить возврат")
+    (visit_refund,) = details(customer, r"Возврат за выезд: ([a-f0-9-]+) · requested")
+    registered_visit_refund = {
+        "ID возврата выезда": visit_refund, "ID исходного счёта выезда": invoice_id,
+        "Сумма возврата выезда в тиынах": "500000",
+    }
+    staff_action(sender, "Возврат за выезд", "Зарегистрировать возврат за выезд", registered_visit_refund)
+    settled_visit_refund = staff_action(reviewer, "Сверка возврата за выезд", "Подтвердить возврат за выезд", {
+        **registered_visit_refund, "ID события возврата выезда": str(uuid4()),
+    })
+    assert settled_visit_refund["status"] == "confirmed"
+    button(customer, "Открыть заявку")
+    details(customer, r"Возврат за выезд подтверждён: (5000) ₸")
+    button(customer, "Узнать цену выезда")
+    button(customer, "Забронировать выезд")
+    visit_id, _ = details(customer, r"Выезд: ([a-f0-9-]+) · версия (\d+) · reserved")
+    (invoice_id,) = details(customer, r"Счёт выезда: ([a-f0-9-]+)")
+    funded = staff_action(reviewer, "Оплата выезда", "Подтвердить оплату выезда", {
+        "ID выезда": visit_id, "ID счёта выезда": invoice_id,
+        "ID события выезда": str(uuid4()), "Сумма выезда в тиынах": "500000",
+    })
+    login_staff(inspector, base, "06")
+    assignment = staff_action(inspector, "Назначение выезда", "Взять выезд", {
+        "ID выезда": visit_id, "Версия выезда": str(funded["version"]),
+    })
+    report = staff_action(inspector, "Отчёт выезда", "Сохранить отчёт", {
+        "ID выезда": visit_id, "Версия выезда": str(assignment["version"]),
+        "Результат (pass, fail, not_tested)": "pass", "Вывод": "Учебная проверка завершена",
+    })
+    assert report["result"] == "report"
+    button(customer, "Открыть заявку")
+    details(customer, r"Отчёт выезда: (report) · Учебная проверка завершена")
+    details(customer, r"Заявка: ([a-f0-9-]+) · handover")
+    type_flutter(customer, "Причина претензии", "Исправить крепление")
+    button(customer, "Подать претензию")
+    (work_dispute_id,) = details(customer, r"Претензия: Исправить крепление · open · ([a-f0-9-]+)")
+    with customer.expect_file_chooser() as chooser:
+        button(customer, "Добавить фото к претензии")
+    chooser.value.set_files({"name": "test-evidence.png", "mimeType": "image/png", "buffer": photo_fixture()})
+    expect(customer.get_by_role("button", name="Открыть фото 1")).to_be_visible()
+    login_staff(support, base, "07")
+    evidence_form = support.locator("form").filter(has=support.get_by_role("heading", name="Фотографии к претензии", exact=True))
+    evidence_form.get_by_label("ID претензии", exact=True).fill(work_dispute_id)
+    evidence_form.get_by_role("button", name="Найти фотографии", exact=True).click()
+    button(support, "Открыть фото 1")
+    image = support.get_by_role("img", name="Фото к претензии")
+    expect(image).to_be_visible()
+    support.wait_for_function("""() => { const image = document.querySelector('img[alt="Фото к претензии"]'); return image?.complete && image.naturalWidth > 0; }""")
+    expect(customer.get_by_role("button", name="Подтвердить приёмку")).to_have_count(0)
+    button(specialist, "Открыть заявку")
+    button(specialist, "Взять на исправление")
+    button(specialist, "Сдать работу")
+    details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
+    button(customer, "Открыть заявку")
+    button(customer, "Подтвердить приёмку")
+    details(customer, r"Заявка: ([a-f0-9-]+) · accepted")
+    button(specialist, "Открыть заявку")
+    button(specialist, "Запросить выплату")
+    payout_id, version = details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · requested")
+
+    reference = "DEMO-" + uuid4().hex[:12].upper()
+    recorded = staff_action(sender, "Запись в синтетической выписке", "Записать перевод", {
+        "ID запроса выплаты": payout_id,
+        "Версия выплаты": version,
+        "Номер DEMO": reference,
+    })
+    assert recorded["status"] == "transfer_submitted"
+    confirmed = staff_action(reviewer, "Сверка выплаты", "Сверить выплату", {
+        "ID запроса выплаты": payout_id,
+        "Версия выплаты": str(recorded["version"]),
+        "Номер DEMO": reference,
+        "ID строки выписки": "statement:" + reference,
+    })
+    assert confirmed["amount"] == {"currency": "KZT", "amountTiyn": 3_520_000}
+    button(specialist, "Обновить статус выплаты")
+    details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · confirmed")
+    for partial in [False, True]:
+        login_mobile(customer, base)
+        login_mobile(specialist, base, specialist=True)
+        returned_job, original_payment = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"])
+        details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
+        button(customer, "Открыть заявку")
+        type_flutter(customer, "Причина претензии", "Неустранимый недостаток")
+        button(customer, "Подать претензию")
+        (dispute_id,) = details(customer, r"Претензия: Неустранимый недостаток · open · ([a-f0-9-]+)")
+        button(specialist, "Открыть заявку")
+        if partial:
+            type_flutter(specialist, "Принятая стоимость, ₸", "30000")
+            button(specialist, "Предложить частичную приёмку")
+            details(specialist, r"Частичная приёмка: (30000) ₸")
+            button(customer, "Открыть заявку")
+            details(customer, r"К возврату: (10000) ₸")
+            button(customer, "Подтвердить частичную приёмку")
+            _, dispute_version = details(customer, r"Претензия: Неустранимый недостаток · return_review · ([a-f0-9-]+) · версия (\d+)")
+        else:
+            button(specialist, "Передать на проверку возврата")
+            _, dispute_version = details(specialist, r"Претензия: Неустранимый недостаток · return_review · ([a-f0-9-]+) · версия (\d+)")
+        amount_to_refund = "1000000" if partial else "4000000"
+        button(support, "Обновить очередь поддержки")
+        expect(support.get_by_role("listitem").filter(has_text=dispute_id)).to_contain_text(amount_to_refund)
+        checked = staff_action(support, "Проверка основания возврата", "Согласовать возврат", {
+            "ID претензии": dispute_id, "Версия претензии": dispute_version,
+            "Решение поддержки": "Проверены основание и исходный платёж",
+        })
+        assert checked["paymentBlocked"]
+        refund = staff_action(sender, "Возврат по исходному платежу", "Запросить возврат", {
+            "ID исходного счёта": original_payment,
+            "ID претензии": dispute_id,
+            "Сумма возврата в тиынах": amount_to_refund,
+            "Основание возврата": "Неустранимый недостаток",
+        })
+        assert refund["status"] == "return_pending"
+        returned = staff_action(reviewer, "Сверка возврата", "Подтвердить возврат", {
+            "ID возврата": refund["id"],
+            "ID исходного счёта": original_payment,
+            "ID события возврата": str(uuid4()),
+            "Сумма возврата в тиынах": amount_to_refund,
+        })
+        assert returned["status"] == "confirmed"
+        button(customer, "Открыть заявку")
+        final_job = "accepted" if partial else "cancelled"
+        final_payment = "partially_refunded" if partial else "refunded"
+        (displayed_job,) = details(customer, rf"Заявка: ([a-f0-9-]+) · {final_job}")
+        assert displayed_job == returned_job
+        details(customer, rf"Счёт: ([a-f0-9-]+) · {final_payment}")
+        if partial:
+            button(specialist, "Открыть заявку")
+            button(specialist, "Запросить выплату")
+            _, _ = details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · requested")
+    assert not errors, errors
+    print("Browser staging passed. Job:", job_id, "Payout:", payout_id, "Refund:", refund["id"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", default="http://127.0.0.1:8790")
+    parser.add_argument("--chromium", default="/usr/bin/chromium")
+    args = parser.parse_args()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=args.chromium)
+        scenario(browser, args.base)
