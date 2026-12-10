@@ -46,7 +46,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
       final response = await _client
           .get(_endpoint('session').resolve('/availability'))
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) return;
+      if (response.statusCode != 200) throw StateError('Settings unavailable');
       final availability = jsonDecode(response.body) as Map<String, dynamic>;
       if (mounted) {
         setState(() {
@@ -55,7 +55,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
         });
       }
     } catch (_) {
-      // The login form can still report its own connection error.
+      if (mounted) setState(() => _loginAvailable = false);
     }
   }
 
@@ -190,7 +190,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
         _code.clear();
         _phone.clear();
         _screenCode = null;
-        _message = _trial ? 'Пробный вход выполнен' : 'Номер подтверждён';
+        _message = null;
       } else {
         _challenge = data['challengeId'] as String;
         _code.clear();
@@ -330,97 +330,242 @@ class _ProviderLoginState extends State<ProviderLogin> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('МастерЧек Pro')),
-        body: Center(
-            child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: ListView(padding: const EdgeInsets.all(16), children: [
-            OutlinedButton(
-              onPressed: _busy ? null : _openCatalog,
-              child: const Text('Каталог услуг'),
+  void _changeNumber() {
+    setState(() {
+      _challenge = null;
+      _screenCode = null;
+      _message = null;
+      _code.clear();
+    });
+  }
+
+  List<Widget> _signInFields(BuildContext context) {
+    final theme = Theme.of(context);
+    final waitingForCode = _challenge != null;
+    return [
+      if (!waitingForCode)
+        TextField(
+          controller: _phone,
+          enabled: !_busy,
+          keyboardType: TextInputType.phone,
+          autofillHints: const [AutofillHints.telephoneNumber],
+          textInputAction: TextInputAction.go,
+          onSubmitted: (_) {
+            if (!_busy) _run(false);
+          },
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.phone_outlined),
+            labelText: 'Мобильный номер',
+            hintText: '+7 700 000 00 00',
+          ),
+        )
+      else ...[
+        Text(_phone.text, style: theme.textTheme.bodyLarge),
+        const SizedBox(height: 16),
+        if (_screenCode != null) ...[
+          Semantics(
+            liveRegion: true,
+            label: 'Код на экране: $_screenCode',
+            child: ExcludeSemantics(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xffedf4ee),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Код на экране'),
+                      Text(_screenCode!,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            letterSpacing: 4,
+                            fontWeight: FontWeight.w700,
+                          )),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            const SizedBox(height: 12),
-            if (!_confirmed && _loginAvailable == false && !_trial)
-              const Text(
-                  'Вход через WhatsApp пока недоступен. Каталог открыт.'),
-            if (_trial)
-              const Text(
-                  'Пробный режим. Код появится на экране. Заявка останется в этом браузере до выхода.'),
-            if (!_confirmed && (_loginAvailable == true || _trial)) ...[
-              TextField(
-                controller: _phone,
-                enabled: !_busy && _challenge == null,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                    labelText: 'Мобильный номер', hintText: '+7XXXXXXXXXX'),
-              ),
-              const SizedBox(height: 8),
-              if (_screenCode != null)
-                Semantics(
-                    liveRegion: true,
-                    child: Text('Код на экране: $_screenCode')),
-              if (_challenge != null)
-                TextField(
-                  controller: _code,
-                  enabled: !_busy,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6)
+          ),
+          const SizedBox(height: 16),
+        ],
+        TextField(
+          controller: _code,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.go,
+          onSubmitted: (_) {
+            if (!_busy) _run(true);
+          },
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          autofillHints: const [AutofillHints.oneTimeCode],
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.password_outlined),
+            labelText: 'Одноразовый код',
+          ),
+        ),
+      ],
+      const SizedBox(height: 16),
+      FilledButton(
+        onPressed: _busy ? null : () => _run(waitingForCode),
+        child: Text(waitingForCode
+            ? 'Войти'
+            : _trial
+                ? 'Получить код'
+                : 'Получить код в WhatsApp'),
+      ),
+      if (waitingForCode)
+        TextButton(
+          onPressed: _busy ? null : _changeNumber,
+          child: const Text('Изменить номер или запросить новый код'),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final title = _confirmed
+        ? 'Мои заявки'
+        : _challenge == null
+            ? 'Вход по номеру'
+            : 'Введите код';
+    return Scaffold(
+      backgroundColor: const Color(0xffeef3ee),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 780;
+            final card = Container(
+              padding: EdgeInsets.all(wide ? 48 : 24),
+              decoration: const BoxDecoration(color: Colors.white),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(title,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.6,
+                      )),
+                  const SizedBox(height: 24),
+                  if (!_confirmed && (_loginAvailable == true || _trial))
+                    ..._signInFields(context)
+                  else if (!_confirmed && _loginAvailable == null)
+                    const Center(child: CircularProgressIndicator())
+                  else if (!_confirmed)
+                    const Text('Вход временно недоступен.'),
+                  if (_confirmed) ...[
+                    if (_trialDraft != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.description_outlined),
+                        title: Text(_trialDraft!.name),
+                        subtitle: const Text('Черновик в этой вкладке'),
+                      ),
+                    if (_trial &&
+                        _trialService != null &&
+                        _trialDraft != _trialService)
+                      FilledButton(
+                        onPressed: () => setState(() {
+                          _trialDraft = _trialService;
+                          _message = null;
+                        }),
+                        child: const Text('Сохранить черновик'),
+                      ),
+                    if (!_trial &&
+                        !kIsWeb &&
+                        (defaultTargetPlatform == TargetPlatform.android ||
+                            defaultTargetPlatform == TargetPlatform.iOS))
+                      FilledButton(
+                        onPressed: _busy ? null : _enablePush,
+                        child: const Text('Включить уведомления'),
+                      ),
                   ],
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  decoration:
-                      const InputDecoration(labelText: 'Одноразовый код'),
-                ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: _busy ? null : () => _run(_challenge != null),
-                child: Text(_challenge == null
-                    ? (_trial
-                        ? 'Получить код на экране'
-                        : 'Получить код в WhatsApp')
-                    : 'Войти'),
+                  if (_message != null) ...[
+                    const SizedBox(height: 12),
+                    Semantics(liveRegion: true, child: Text(_message!)),
+                  ],
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _openCatalog,
+                    icon: const Icon(Icons.grid_view_outlined, size: 18),
+                    label: const Text('Каталог услуг'),
+                  ),
+                  if (_confirmed)
+                    TextButton(
+                      onPressed: _busy ? null : _logout,
+                      child: const Text('Выйти'),
+                    ),
+                ],
               ),
-              if (_challenge != null)
-                TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                            _challenge = null;
-                            _screenCode = null;
-                            _message = null;
-                            _code.clear();
-                          }),
-                  child: const Text('Запросить новый код или изменить номер'),
+            );
+            final brand = Container(
+              padding: EdgeInsets.all(wide ? 40 : 22),
+              color: const Color(0xff143c31),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xffd9f1e0),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: SizedBox.square(
+                      dimension: wide ? 56 : 42,
+                      child: Icon(Icons.home_repair_service_outlined,
+                          size: wide ? 30 : 23, color: const Color(0xff143c31)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('МастерЧек Pro',
+                      style: TextStyle(
+                        fontSize: wide ? 34 : 24,
+                        letterSpacing: -0.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      )),
+                ],
+              ),
+            );
+            return Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(wide ? 32 : 16),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 880),
+                  child: Material(
+                    elevation: 3,
+                    shadowColor: const Color(0x28304736),
+                    borderRadius: BorderRadius.circular(24),
+                    clipBehavior: Clip.antiAlias,
+                    child: wide
+                        ? IntrinsicHeight(
+                            child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(width: 300, child: brand),
+                              Expanded(child: card),
+                            ],
+                          ))
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [brand, card],
+                          ),
+                  ),
                 ),
-            ],
-            if (_confirmed) ...[
-              if (_trial && _trialService != null)
-                FilledButton(
-                  onPressed: () => setState(() {
-                    _trialDraft = _trialService;
-                    _message = null;
-                  }),
-                  child: const Text('Создать пробную заявку'),
-                ),
-              if (_trialDraft != null)
-                Text('Черновик заявки: ${_trialDraft!.name}'),
-              if (!_trial &&
-                  !kIsWeb &&
-                  (defaultTargetPlatform == TargetPlatform.android ||
-                      defaultTargetPlatform == TargetPlatform.iOS))
-                FilledButton(
-                    onPressed: _busy ? null : _enablePush,
-                    child: const Text('Включить уведомления')),
-              TextButton(
-                  onPressed: _busy ? null : _logout,
-                  child: const Text('Выйти')),
-            ],
-            if (_message != null)
-              Semantics(liveRegion: true, child: Text(_message!)),
-          ]),
-        )),
-      );
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
