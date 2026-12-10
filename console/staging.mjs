@@ -1,5 +1,39 @@
 const host = document.querySelector('#workspace');
 const role = document.querySelector('#role');
+const nav = document.querySelector('#nav');
+const views = [
+  ['ops', 'Обзор', 'Рабочая очередь'],
+  ['quality', 'Качество', 'Отдел качества'],
+  ['finance', 'Финансы', 'Финансовая сверка'],
+  ['settings', 'Настройки', 'Комиссия и каналы'],
+];
+const desk = { '03': 'ops', '07': 'ops', '06': 'quality', '04': 'finance', '05': 'finance' };
+let section;
+let formHost = host;
+
+function drawNavigation() {
+  nav.replaceChildren();
+  for (const [id, label] of views) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.disabled = !accessToken || (id !== 'settings' && id !== desk[identity]);
+    if (section === id) button.setAttribute('aria-current', 'page');
+    button.addEventListener('click', () => operations(id));
+    nav.append(button);
+  }
+}
+
+function heading(label, title) {
+  const header = document.createElement('header');
+  header.className = 'approved-intro';
+  const eyebrow = document.createElement('p');
+  eyebrow.className = 'kicker';
+  eyebrow.textContent = label;
+  const text = document.createElement('h1');
+  text.textContent = title;
+  header.append(eyebrow, text);
+  return header;
+}
 document.querySelector('.demo').textContent = 'Staging · синтетические данные';
 document.querySelector('label[for=role]').firstChild.textContent = 'Учётная запись ';
 role.innerHTML = '<option value="">Выберите роль</option><option value="03">Модератор</option><option value="04">Финансы · запись</option><option value="05">Финансы · сверка</option><option value="06">Проверяющий</option><option value="07">Поддержка</option>';
@@ -63,7 +97,7 @@ function form(title, fields, label, submit) {
       button.disabled = false;
     }
   });
-  host.append(card);
+  formHost.append(card);
 }
 
 async function readApplication(id) {
@@ -166,7 +200,7 @@ function renderApproval(application) {
     });
     panel.append(form);
   }
-  host.append(panel);
+  formHost.append(panel);
 }
 
 function supportQueue() {
@@ -255,8 +289,28 @@ function supportEvidence() {
   });
 }
 
-function operations() {
+function operations(id = desk[identity]) {
+  if (!accessToken) return;
+  section = id;
   host.replaceChildren();
+  const [, label, title] = views.find(([key]) => key === id);
+  host.append(heading(label, title));
+  drawNavigation();
+  if (id === 'settings') {
+    const panel = document.createElement('section');
+    panel.className = 'card';
+    const title = document.createElement('h2');
+    title.textContent = 'Подключения';
+    const text = document.createElement('p');
+    text.className = 'sub';
+    text.textContent = 'Комиссия, WhatsApp и Web Push доступны в кабинете с подключённым провайдером.';
+    panel.append(title, text);
+    host.append(panel);
+    return;
+  }
+  formHost = document.createElement('div');
+  formHost.className = 'operations-grid';
+  host.append(formHost);
   if (identity === '03') moderation();
   if (identity === '04') {
     form('Привязка банковской операции', [
@@ -338,9 +392,10 @@ function signIn() {
   commandKeys.clear();
   identity = role.value;
   host.replaceChildren();
-  const heading = document.createElement('h1');
-  heading.textContent = 'Рабочий кабинет staging';
-  host.append(heading);
+  section = null;
+  formHost = host;
+  drawNavigation();
+  host.append(heading('Кабинет сотрудника', 'Вход сотрудника'));
   if (!identity) return;
   const account = identity;
   form('Вход сотрудника', [['code', 'Одноразовый код']], 'Войти', async ({ code }) => {

@@ -191,6 +191,12 @@ bind('requestApplicationChanges', Post, '/staging/applications/:id/changes', obj
 bind('approveApplication', Post, '/staging/applications/:id/approval', object({ version, categoryId: { type: 'string', minLength: 1, maxLength: 96 } }), identity.approve, command);
 bind('createJob', Post, '/jobs', 'NewJob', jobs.createJob, command);
 bind('readJob', Get, '/jobs/:id', null, jobs.readJob);
+bind('readChat', Get, '/staging/jobs/:id/chat', null, jobs.readChat);
+bind('readAssignedSpecialist', Get, '/staging/jobs/:id/specialist', null, jobs.readAssignedSpecialist);
+bind('sendChat', Post, '/staging/jobs/:id/chat', object({
+  text: { type: 'string', minLength: 1, maxLength: 2000 },
+}), jobs.sendChat, command);
+
 bind('readEstimate', Get, '/staging/jobs/:id/estimate', null, jobs.readEstimate);
 bind('assign', Post, '/staging/jobs/:id/assignment', object({ version, specialistId: uuid }), jobs.assign, command);
 bind('estimate', Post, '/jobs/:id/estimates', 'EstimateInput', jobs.estimate, command);
@@ -269,7 +275,7 @@ export async function createApp({ serveFrontends = false } = {}) {
   }
   if (serveFrontends) {
     if (isProviderAuth) {
-      const files = new Set(['/provider-auth.html', '/provider-auth.mjs', '/firebase-push.mjs', '/firebase-messaging-sw.js', '/firebase-web-config.json', '/style.css']);
+      const files = new Set(['/provider-auth.html', '/provider-auth.mjs', '/firebase-push.mjs', '/firebase-messaging-sw.js', '/firebase-web-config.json', '/style.css', '/approved/logo.svg', '/approved/sans.woff', '/approved/bold.woff']);
       app.use('/console', (request, response, next) => {
         if (files.has(request.path)) next();
         else response.sendStatus(404);

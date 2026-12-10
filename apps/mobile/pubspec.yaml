@@ -18,7 +18,12 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - assets/approved/
   fonts:
-    - family: Roboto
+    - family: MasterCheck Sans
       fonts:
-        - asset: assets/fonts/Roboto.ttf
+        - asset: assets/approved/sans.ttf
+          weight: 400
+        - asset: assets/approved/bold.ttf
+          weight: 700

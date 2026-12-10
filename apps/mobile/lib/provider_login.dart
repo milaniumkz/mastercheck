@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'master_application.dart';
+import 'mastercheck_design.dart';
 import 'service_picker.dart';
 import 'trial_session.dart';
 
@@ -35,10 +36,12 @@ class _ProviderLoginState extends State<ProviderLogin> {
   String? _screenCode;
   int _section = 0;
   String _search = '';
+  final _serviceSearch = TextEditingController();
   final _drafts = <String, Service>{};
   final _profileName = TextEditingController();
   MasterApplicationDraft _masterDraft = MasterApplicationDraft();
   bool _masterMode = false;
+  bool _choosingRole = false;
   String _maskedPhone = '';
   int? _trialExpiresAt;
   Future<List<Service>>? _services;
@@ -120,6 +123,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
     _pushForeground?.cancel();
     _pushOpen?.cancel();
     _phone.dispose();
+    _serviceSearch.dispose();
     _profileName.dispose();
     _code.dispose();
     _client.close();
@@ -200,6 +204,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
         _confirmed = true;
         _section = 0;
         _search = '';
+        _serviceSearch.clear();
         _code.clear();
         _maskedPhone = '+7 ••• ••• ${phone.substring(phone.length - 4)}';
         _phone.clear();
@@ -397,7 +402,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
       }
       final master = saved['master'] as Map<String, dynamic>;
       _trialExpiresAt = expires;
-      _section = (saved['section'] as int).clamp(0, 2);
+      _section = (saved['section'] as int).clamp(0, 3);
       _profileName.text = saved['name'] as String;
       _maskedPhone = saved['phone'] as String;
       _masterMode = saved['masterMode'] as bool;
@@ -493,12 +498,42 @@ class _ProviderLoginState extends State<ProviderLogin> {
       Card(
         child: ListTile(
           leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-          title: Text(displayName.isEmpty ? 'Мой аккаунт' : displayName),
+          title: Text(displayName.isEmpty ? 'Личный кабинет' : displayName),
           subtitle: Text(_maskedPhone),
           trailing: const Icon(Icons.chevron_right),
           onTap: _editProfile,
         ),
       ),
+      const SizedBox(height: 12),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.handyman_outlined),
+          title: Text(_masterMode ? 'Анкета мастера' : 'Стать мастером'),
+          subtitle: Text(_masterDraft.reviewed
+              ? 'Черновик сохранён'
+              : 'Документ, работы и портфолио'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _openMasterApplication,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Card(
+          child: ListTile(
+        leading: const Icon(Icons.notifications_none),
+        title: const Text('Уведомления'),
+        subtitle: const Text('Статусы заказа и сообщения'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _alerts,
+      )),
+      const SizedBox(height: 8),
+      Card(
+          child: ListTile(
+        leading: const Icon(Icons.receipt_long_outlined),
+        title: const Text('Мои заказы'),
+        subtitle: const Text('Открыть историю'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _showSection(1),
+      )),
       const SizedBox(height: 12),
       SegmentedButton<bool>(
         segments: const [
@@ -517,31 +552,6 @@ class _ProviderLoginState extends State<ProviderLogin> {
           _saveWorkspace();
         }),
       ),
-      const SizedBox(height: 12),
-      if (_masterMode)
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.assignment_ind_outlined),
-            title: const Text('Анкета мастера'),
-            subtitle: Text(_masterDraft.reviewed
-                ? 'Черновик сохранён'
-                : 'Проверка не пройдена'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _openMasterApplication,
-          ),
-        )
-      else
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.receipt_long_outlined),
-            title: const Text('Мои заказы'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => setState(() {
-              _section = 1;
-              _saveWorkspace();
-            }),
-          ),
-        ),
       if (!_trial &&
           !kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.android ||
@@ -669,20 +679,6 @@ class _ProviderLoginState extends State<ProviderLogin> {
           ),
         ),
       ],
-      const SizedBox(height: 16),
-      FilledButton(
-        onPressed: _busy ? null : () => _run(waitingForCode),
-        child: Text(waitingForCode
-            ? 'Войти'
-            : _trial
-                ? 'Получить код'
-                : 'Получить код в WhatsApp'),
-      ),
-      if (waitingForCode)
-        TextButton(
-          onPressed: _busy ? null : _changeNumber,
-          child: const Text('Изменить номер или запросить новый код'),
-        ),
     ];
   }
 
@@ -720,6 +716,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
           children: [
             TextField(
               key: const ValueKey('home-service-search'),
+              controller: _serviceSearch,
               onChanged: (value) => setState(() => _search = value),
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
@@ -762,21 +759,291 @@ class _ProviderLoginState extends State<ProviderLogin> {
     );
   }
 
-  Widget _home(BuildContext context) {
+  void _showSection(int section, {String search = ''}) => setState(() {
+        _section = section;
+        _search = search;
+        _serviceSearch.text = search;
+        _saveWorkspace();
+      });
+
+  Widget _overview(BuildContext context) {
     final theme = Theme.of(context);
+    if (_masterMode) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _intro('Кабинет мастера', 'Мои рабочие заказы'),
+        Card(
+            child: ListTile(
+          leading: const Icon(Icons.handyman_outlined),
+          title: const Text('Анкета мастера'),
+          subtitle: const Text('Доступ к заказам после проверки'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _openMasterApplication,
+        )),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: () => setState(() {
+            _masterMode = false;
+            _saveWorkspace();
+          }),
+          child: const Text('Клиентский режим'),
+        ),
+      ]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: MasterCheckDesign.warm,
+            border: Border.all(color: MasterCheckDesign.line),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: IntrinsicHeight(
+              child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                  flex: 6,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('УСЛУГИ ДЛЯ ДОМА',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.1,
+                                color: MasterCheckDesign.mutedAccent,
+                              )),
+                          const SizedBox(height: 6),
+                          Text('Дом в хороших руках',
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontSize: 28,
+                                height: 1.08,
+                                letterSpacing: -1,
+                                fontWeight: FontWeight.w700,
+                              )),
+                          const SizedBox(height: 7),
+                          const Text(
+                              'Проверенные мастера, понятная смета и приёмка по вашему решению.',
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  color: MasterCheckDesign.muted)),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: () => _showSection(3),
+                            child: const Text('Найти мастера'),
+                          ),
+                        ]),
+                  )),
+              Expanded(
+                  flex: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 6, 6, 6),
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(22),
+                        topRight: Radius.circular(22),
+                        bottomLeft: Radius.circular(44),
+                        bottomRight: Radius.circular(22),
+                      ),
+                      child: Stack(fit: StackFit.expand, children: [
+                        Positioned.fill(
+                          child: Image.asset(MasterCheckDesign.room,
+                              fit: BoxFit.cover,
+                              alignment: const Alignment(0, 0.1),
+                              excludeFromSemantics: true),
+                        ),
+                        Positioned(
+                          left: 6,
+                          right: 6,
+                          bottom: 7,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: MasterCheckDesign.surface,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                  vertical: 5, horizontal: 3),
+                              child: Text('Проверка мастеров',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                      color: MasterCheckDesign.green)),
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  )),
+            ],
+          )),
+        ),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(
+              child: Text('Что нужно сделать?',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700))),
+          TextButton(
+              onPressed: () => _showSection(3),
+              child: const Text('Все услуги →')),
+        ]),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+              child: _categoryTile('Сборка мебели', 'Шкафы, кухни, стеллажи',
+                  MasterCheckDesign.maker)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _categoryTile('Уборка после ремонта', 'Квартира и дом',
+                  MasterCheckDesign.clean)),
+        ]),
+        const SizedBox(height: 16),
+        Text('Мой заказ',
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Card(
+            child: ListTile(
+          leading: const Icon(Icons.receipt_long_outlined),
+          title:
+              Text(_drafts.isEmpty ? 'Мои заказы' : _drafts.values.last.name),
+          subtitle: Text(_drafts.isEmpty ? 'Открыть историю' : 'Черновик'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _showSection(1),
+        )),
+      ],
+    );
+  }
+
+  Widget _categoryTile(String title, String subtitle, String image) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _showSection(3, search: title),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset(image,
+                    width: double.infinity,
+                    height: 63,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(3, 3, 3, 2),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700)),
+                      Text(subtitle,
+                          style: const TextStyle(
+                              fontSize: 10, color: MasterCheckDesign.muted)),
+                    ]),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _intro(String label, String title, [String? description]) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label.toUpperCase(),
+              style: const TextStyle(
+                fontSize: 11,
+                letterSpacing: 1.3,
+                fontWeight: FontWeight.w700,
+                color: Color(0xff84624c),
+              )),
+          const SizedBox(height: 4),
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 31,
+                  height: 1.09,
+                  letterSpacing: -1,
+                  fontWeight: FontWeight.w700)),
+          if (description != null) ...[
+            const SizedBox(height: 7),
+            Text(description,
+                style: const TextStyle(color: MasterCheckDesign.muted)),
+          ],
+        ]),
+      );
+
+  Future<void> _alerts() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Уведомления'), actions: const [
+            Padding(
+                padding: EdgeInsets.only(right: 16), child: MasterCheckMark()),
+          ]),
+          body: SafeArea(
+              child: Center(
+                  child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              _intro('Заказы и сообщения', 'Уведомления'),
+              const Card(
+                  child: ListTile(
+                leading: Icon(Icons.notifications_none),
+                title: Text('Новых уведомлений нет'),
+              )),
+              if (!_trial &&
+                  !kIsWeb &&
+                  (defaultTargetPlatform == TargetPlatform.android ||
+                      defaultTargetPlatform == TargetPlatform.iOS))
+                OutlinedButton(
+                    onPressed: _enablePush,
+                    child: const Text('Включить уведомления')),
+            ]),
+          ))),
+        ),
+      ));
+
+  Widget _home(BuildContext context) {
+    const tabs = [0, 3, 1, 2];
     return Scaffold(
-      backgroundColor: const Color(0xffeef3ee),
-      appBar: AppBar(title: const Text('МастерЧек')),
+      backgroundColor: MasterCheckDesign.paper,
+      appBar: AppBar(
+        title: Row(children: [
+          const MasterCheckMark(),
+          const SizedBox(width: 9),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+                const [
+                  'МастерЧек',
+                  'Мои заказы',
+                  'Профиль',
+                  'Каталог'
+                ][_section],
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(_section == 0 ? 'Павлодар' : 'МастерЧек',
+                style: const TextStyle(
+                    fontSize: 11, color: MasterCheckDesign.muted)),
+          ]),
+        ]),
+        actions: [
+          IconButton(
+              tooltip: 'Уведомления',
+              onPressed: _alerts,
+              icon: const Icon(Icons.notifications_none))
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _section,
-        onDestinationSelected: (index) => setState(() {
-          _section = index;
-          _search = '';
-          _saveWorkspace();
-        }),
+        selectedIndex: tabs.indexOf(_section),
+        onDestinationSelected: (index) => _showSection(tabs[index]),
         destinations: const [
           NavigationDestination(
               icon: Icon(Icons.home_outlined), label: 'Главная'),
+          NavigationDestination(icon: Icon(Icons.search), label: 'Услуги'),
           NavigationDestination(
               icon: Icon(Icons.receipt_long_outlined), label: 'Заказы'),
           NavigationDestination(
@@ -786,18 +1053,24 @@ class _ProviderLoginState extends State<ProviderLogin> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
+            constraints: const BoxConstraints(maxWidth: 520),
             child: ListView(
               key: ValueKey(_section),
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+              padding: const EdgeInsets.fromLTRB(16, 15, 16, 20),
               children: [
-                Text(
-                  const ['Каталог услуг', 'Мои заказы', 'Профиль'][_section],
-                  style: theme.textTheme.headlineMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 16),
-                if (_section == 0) _homeCatalog(),
+                if (_section == 0) _overview(context),
+                if (_section == 3) ...[
+                  _intro('Каталог', 'Найдите мастера'),
+                  _homeCatalog(),
+                ],
+                if (_section == 1) _intro('История', 'Мои заказы'),
+                if (_section == 2)
+                  _intro(
+                      'Аккаунт',
+                      'Ваш профиль',
+                      _masterMode
+                          ? 'Павлодар · режим мастера'
+                          : 'Павлодар · клиентский режим'),
                 if (_section == 1) ...[
                   if (_drafts.isEmpty)
                     const Text('Заказов пока нет.')
@@ -831,106 +1104,123 @@ class _ProviderLoginState extends State<ProviderLogin> {
   @override
   Widget build(BuildContext context) {
     if (_confirmed) return _home(context);
-    final theme = Theme.of(context);
-    final title = _challenge == null ? 'Вход по номеру' : 'Введите код';
+    final useCode = _challenge != null;
+    final loginReady = _loginAvailable == true || _trial;
+    final title = _choosingRole
+        ? 'Выбор роли'
+        : useCode
+            ? 'Код подтверждения'
+            : 'Вход по номеру';
     return Scaffold(
-      backgroundColor: const Color(0xffeef3ee),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 780;
-            final card = Container(
-              padding: EdgeInsets.all(wide ? 48 : 24),
-              decoration: const BoxDecoration(color: Colors.white),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(title,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.6,
-                      )),
-                  const SizedBox(height: 24),
-                  if (_loginAvailable == true || _trial)
-                    ..._signInFields(context)
-                  else if (_loginAvailable == null)
-                    const Center(child: CircularProgressIndicator())
-                  else
-                    const Text('Вход временно недоступен.'),
-                  if (_message != null) ...[
-                    const SizedBox(height: 12),
-                    Semantics(liveRegion: true, child: Text(_message!)),
-                  ],
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _openCatalog,
-                    icon: const Icon(Icons.grid_view_outlined, size: 18),
-                    label: const Text('Каталог услуг'),
-                  ),
-                ],
-              ),
-            );
-            final brand = Container(
-              padding: EdgeInsets.all(wide ? 40 : 22),
-              color: const Color(0xff143c31),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: const Color(0xffd9f1e0),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: SizedBox.square(
-                      dimension: wide ? 56 : 42,
-                      child: Icon(Icons.home_repair_service_outlined,
-                          size: wide ? 30 : 23, color: const Color(0xff143c31)),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text('МастерЧек',
-                      style: TextStyle(
-                        fontSize: wide ? 34 : 24,
-                        letterSpacing: -0.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      )),
-                ],
-              ),
-            );
-            return Center(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(wide ? 32 : 16),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 880),
-                  child: Material(
-                    elevation: 3,
-                    shadowColor: const Color(0x28304736),
-                    borderRadius: BorderRadius.circular(24),
-                    clipBehavior: Clip.antiAlias,
-                    child: wide
-                        ? IntrinsicHeight(
-                            child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(width: 300, child: brand),
-                              Expanded(child: card),
-                            ],
-                          ))
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [brand, card],
-                          ),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
+      appBar: AppBar(
+        leading: _choosingRole || useCode
+            ? BackButton(onPressed: () {
+                if (_choosingRole) {
+                  setState(() => _choosingRole = false);
+                } else {
+                  _changeNumber();
+                }
+              })
+            : null,
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title,
+              style:
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const Text('МастерЧек',
+              style: TextStyle(fontSize: 11, color: MasterCheckDesign.muted)),
+        ]),
+        actions: const [
+          Padding(padding: EdgeInsets.only(right: 16), child: MasterCheckMark())
+        ],
       ),
+      body: SafeArea(
+          child: Center(
+              child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (_choosingRole) ...[
+              _intro('Один аккаунт', 'Как вам удобнее начать?'),
+              for (final role in [false, true])
+                Card(
+                    child: ListTile(
+                  leading: Icon(
+                      role ? Icons.handyman_outlined : Icons.person_outline),
+                  title: Text(role ? 'Я мастер' : 'Я клиент'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => setState(() {
+                    _masterMode = role;
+                    _choosingRole = false;
+                  }),
+                )),
+            ] else ...[
+              _intro(
+                useCode ? 'Подтверждение номера' : 'Вход в МастерЧек',
+                useCode ? 'Введите код' : 'Ваш номер телефона',
+                useCode
+                    ? null
+                    : _trial
+                        ? 'Одноразовый код появится на экране.'
+                        : 'Пришлём одноразовый код в WhatsApp.',
+              ),
+              if (loginReady)
+                ..._signInFields(context)
+              else if (_loginAvailable == null)
+                const Center(child: CircularProgressIndicator())
+              else
+                const Text('Вход временно недоступен.'),
+              if (_message != null) ...[
+                const SizedBox(height: 12),
+                Semantics(liveRegion: true, child: Text(_message!)),
+              ],
+            ],
+          ],
+        ),
+      ))),
+      bottomNavigationBar: SafeArea(
+          top: false,
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (loginReady && !_choosingRole)
+                        FilledButton.icon(
+                          onPressed: _busy ? null : () => _run(useCode),
+                          icon: const Icon(Icons.arrow_forward, size: 18),
+                          label: Text(useCode
+                              ? 'Войти'
+                              : _trial
+                                  ? 'Получить код'
+                                  : 'Получить код в WhatsApp'),
+                        ),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : useCode
+                                ? _changeNumber
+                                : () => setState(
+                                    () => _choosingRole = !_choosingRole),
+                        child: Text(useCode
+                            ? 'Изменить номер или запросить новый код'
+                            : _choosingRole
+                                ? 'К входу'
+                                : 'Сменить роль'),
+                      ),
+                      if (!_choosingRole && !useCode)
+                        TextButton(
+                            onPressed: _busy ? null : _openCatalog,
+                            child: const Text('Каталог услуг')),
+                    ]),
+              ),
+            ),
+          )),
     );
   }
 }

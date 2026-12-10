@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'service_picker.dart';
+import 'mastercheck_design.dart';
 
 class MasterApplicationDraft {
   int step = 0;
@@ -181,7 +182,12 @@ class _MasterApplicationPageState extends State<MasterApplicationPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Анкета мастера')),
+      appBar: AppBar(
+        title: Text(titles[draft.step]),
+        actions: const [
+          Padding(padding: EdgeInsets.only(right: 16), child: MasterCheckMark())
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -195,7 +201,17 @@ class _MasterApplicationPageState extends State<MasterApplicationPage> {
                 LinearProgressIndicator(
                     value: (draft.step + 1) / titles.length),
                 const SizedBox(height: 16),
-                Text(titles[draft.step], style: theme.textTheme.headlineSmall),
+                Text(
+                    const [
+                      'Подтвердите личность',
+                      'Что вы умеете?',
+                      'Добавьте первый пример',
+                      'Проверьте анкету',
+                      'Статус анкеты',
+                    ][draft.step],
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    )),
                 const SizedBox(height: 16),
                 ..._content(),
                 if (_error != null)

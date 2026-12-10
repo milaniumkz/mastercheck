@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
 import 'service_picker.dart';
+import 'mastercheck_design.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -139,6 +140,97 @@ class _StagingHomeState extends State<StagingHome> {
             controller: controller,
             decoration: InputDecoration(labelText: label)),
       );
+
+  Widget sectionHeader(String label, String title) => Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label.toUpperCase(),
+              style: const TextStyle(
+                color: Color(0xff84624c),
+                fontSize: 10,
+                letterSpacing: 1.3,
+                fontWeight: FontWeight.w700,
+              )),
+          const SizedBox(height: 4),
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 28,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.7)),
+        ]),
+      );
+
+  Widget amountCard(String label, int amount) => Card(
+        color: MasterCheckDesign.sage,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(color: MasterCheckDesign.green)),
+            Text('${formatTiyn(amount)} ₸',
+                style: const TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w700,
+                )),
+          ]),
+        ),
+      );
+
+  Future<void> openSpecialist(String id) async {
+    final profile = await api('/staging/jobs/$id/specialist');
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: const Text('Профиль мастера'), actions: const [
+          Padding(
+              padding: EdgeInsets.only(right: 16), child: MasterCheckMark()),
+        ]),
+        body: SafeArea(
+            child: Center(
+                child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            sectionHeader('Исполнитель заказа', 'Профиль мастера'),
+            Card(
+                child: ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: Text(profile['service'] as String? ?? 'Услуга по заказу'),
+              subtitle: Text(profile['approved'] == true
+                  ? 'Допуск к услуге подтверждён'
+                  : 'Допуск к услуге недоступен'),
+            )),
+            sectionHeader('Опыт', 'Примеры работы'),
+            if ((profile['portfolio'] as List).isEmpty)
+              const Text('Примеров по этой услуге пока нет.'),
+            for (final item in profile['portfolio'] as List)
+              Card(
+                  child: ListTile(
+                leading: const Icon(Icons.work_outline),
+                title: Text(item['title'] as String),
+                subtitle: Text(item['description'] as String),
+              )),
+          ]),
+        ))),
+      ),
+    ));
+  }
+
+  Future<void> openChat(String id) async {
+    final path = '/staging/jobs/$id/chat';
+    final initial = await api(path);
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => _OrderChat(
+        initial: (initial['messages'] as List).cast<Json>(),
+        load: () async => (await api(path))['messages'] as List,
+        send: (text) async {
+          await api(path, body: {'text': text});
+          commandKeys.removeWhere((key, _) => key.startsWith('POST $path '));
+        },
+      ),
+    ));
+  }
 
   Widget details(String text) => Semantics(
         key: ValueKey(text),
@@ -371,7 +463,7 @@ class _StagingHomeState extends State<StagingHome> {
   List<Widget> applicationControls() {
     final draft = application;
     return [
-      const Text('Анкета мастера'),
+      sectionHeader('Кабинет мастера', 'Анкета мастера'),
       if (draft != null)
         details(
             'Анкета: ${draft['id']} · версия ${draft['version']} · ${draft['status']}'),
@@ -463,11 +555,12 @@ class _StagingHomeState extends State<StagingHome> {
     final version = current?['version'];
     final state = current?['status'];
     return [
-      const Text('Заявки'),
+      sectionHeader('Заказы', specialist ? 'Мои рабочие заказы' : 'Мои заказы'),
       if (!specialist)
         action('Выбрать услугу для заявки',
             () => selectService(forApplication: false)),
       if (!specialist && selectedJob != null) ...[
+        sectionHeader('Новая заявка', 'Расскажите о задаче'),
         details('Выбранная услуга: ${selectedJob!.name}'),
         field(scope, 'Описание заявки'),
         action('Создать учебную заявку', () async {
@@ -490,6 +583,29 @@ class _StagingHomeState extends State<StagingHome> {
       field(jobId, 'ID заявки'),
       action('Открыть заявку', refreshOrder),
       if (current != null) ...[
+        sectionHeader(
+            'Заказ',
+            switch (state) {
+              'assigned' when agreed != null =>
+                specialist ? 'Смета для клиента' : 'Смета на работы',
+              'estimate_agreed' => 'Оплата заказа',
+              'paid' ||
+              'in_progress' =>
+                specialist ? 'Сдать работу' : 'Заказ в работе',
+              'handover' => 'Проверьте результат',
+              'accepted' => 'Работа принята',
+              _ => current['title'] as String? ?? 'Детали заказа',
+            }),
+        if (agreed != null)
+          amountCard(
+            payment == null ? 'Сумма заказа' : 'Сумма счёта',
+            agreed['total']['amountTiyn'] as int,
+          ),
+        if (state != 'draft')
+          action('Чат заказа', () => openChat(current['id'] as String)),
+        if (!specialist && state != 'draft')
+          action(
+              'Профиль мастера', () => openSpecialist(current['id'] as String)),
         details('Заявка: ${current['id']} · $state'),
         details('Услуга: ${serviceName(current['categoryId'])}'),
         if (agreed != null)
@@ -552,6 +668,7 @@ class _StagingHomeState extends State<StagingHome> {
           details(
               'Возврат за выезд подтверждён: ${formatTiyn(lastInspectionRefund!['amount']['amountTiyn'] as int)} ₸'),
         if (inspection != null) ...[
+          sectionHeader('Отдел качества', 'Проверка качества'),
           details(
               'Выезд: ${inspection!['id']} · версия ${inspection!['version']} · ${inspection!['status']}'),
           details('Счёт выезда: ${inspection!['paymentIntentId']}'),
@@ -559,8 +676,10 @@ class _StagingHomeState extends State<StagingHome> {
             details('Возврат за выезд: ${refund['id']} · ${refund['status']}'),
           if (inspection!['slotId'] case final String slot)
             details('Время выезда: ${slotLabel(slot)}'),
-          if (inspection!['report'] case final Map report)
+          if (inspection!['report'] case final Map report) ...[
+            sectionHeader('Выезд', 'Отчёт о качестве'),
             details('Отчёт выезда: ${report['result']} · ${report['summary']}'),
+          ],
         ],
         if (!specialist &&
             state == 'handover' &&
@@ -628,9 +747,11 @@ class _StagingHomeState extends State<StagingHome> {
             inspectionQuote = null;
             await refreshOrder();
           }),
-        if (dispute != null && current['disputeOpen'] == true)
+        if (dispute != null && current['disputeOpen'] == true) ...[
+          sectionHeader('Претензия', 'Есть замечания'),
           details(
               'Претензия: ${dispute!['reason']} · ${dispute!['status']} · ${dispute!['id']} · версия ${dispute!['version']}'),
+        ],
         if (specialist &&
             dispute?['status'] == 'open' &&
             current['disputeOpen'] == true) ...[
@@ -657,6 +778,7 @@ class _StagingHomeState extends State<StagingHome> {
         if (partial != null &&
             agreed != null &&
             current['disputeOpen'] == true) ...[
+          sectionHeader('Возврат', 'Решение по претензии'),
           details(
               'Частичная приёмка: ${formatTiyn(partial['acceptedAmount']['amountTiyn'] as int)} ₸'),
           details(
@@ -756,7 +878,11 @@ class _StagingHomeState extends State<StagingHome> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('МастерЧек · Staging'),
+          title: const Row(children: [
+            MasterCheckMark(),
+            SizedBox(width: 9),
+            Text('МастерЧек'),
+          ]),
           actions: [
             if (accessToken != null)
               TextButton(
@@ -800,9 +926,11 @@ class _StagingHomeState extends State<StagingHome> {
                   'Синтетические данные · учебный код · без реальных платежей'),
               if (error != null)
                 Semantics(liveRegion: true, child: Text(error!)),
-              if (accessToken == null)
-                ...signIn()
-              else ...[
+              if (accessToken == null) ...[
+                sectionHeader('Вход в МастерЧек',
+                    challenge == null ? 'Ваш номер телефона' : 'Введите код'),
+                ...signIn(),
+              ] else ...[
                 action(
                     specialist ? 'Режим клиента' : 'Режим мастера', switchRole),
                 if (specialist) ...applicationControls(),
@@ -812,5 +940,105 @@ class _StagingHomeState extends State<StagingHome> {
             ],
           ),
         )),
+      );
+}
+
+class _OrderChat extends StatefulWidget {
+  const _OrderChat(
+      {required this.initial, required this.load, required this.send});
+  final List<Json> initial;
+  final Future<List> Function() load;
+  final Future<void> Function(String) send;
+
+  @override
+  State<_OrderChat> createState() => _OrderChatState();
+}
+
+class _OrderChatState extends State<_OrderChat> {
+  late List<Json> _messages = widget.initial;
+  final _message = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _update({bool send = false}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final text = _message.text.trim();
+      if (send && text.isNotEmpty) {
+        await widget.send(text);
+        if (mounted) _message.clear();
+      }
+      final messages = (await widget.load()).cast<Json>();
+      if (mounted) setState(() => _messages = messages);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Не удалось обновить чат.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Чат заказа'), actions: [
+          IconButton(
+              onPressed: _busy ? null : () => _update(),
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Обновить чат'),
+        ]),
+        body: SafeArea(
+            child: Center(
+                child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(children: [
+            Expanded(
+                child: ListView(padding: const EdgeInsets.all(16), children: [
+              if (_messages.isEmpty) const Text('Сообщений пока нет.'),
+              for (final message in _messages)
+                Align(
+                  alignment: message['mine'] == true
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 335),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: message['mine'] == true
+                          ? MasterCheckDesign.sage
+                          : MasterCheckDesign.warm,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(message['text'] as String),
+                  ),
+                ),
+            ])),
+            if (_error != null) Text(_error!),
+            Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                        controller: _message,
+                        enabled: !_busy,
+                        maxLength: 2000,
+                        decoration:
+                            const InputDecoration(labelText: 'Сообщение')),
+                    FilledButton(
+                        onPressed: _busy ? null : () => _update(send: true),
+                        child: const Text('Отправить сообщение')),
+                  ],
+                )),
+          ]),
+        ))),
       );
 }

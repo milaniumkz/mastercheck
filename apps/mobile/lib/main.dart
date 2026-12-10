@@ -3,19 +3,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'controller.dart';
 import 'domain.dart';
+import 'mastercheck_design.dart';
 import 'staging.dart';
 import 'provider_login.dart';
 
-const _forest = Color(0xff102f28);
-const _green = Color(0xff087251);
-const _mint = Color(0xffe2f0e8);
-const _paper = Color(0xfff7f5ef);
-const _white = Color(0xfffffefa);
-const _ink = Color(0xff102e27);
-const _muted = Color(0xff53675f);
-const _line = Color(0xffd8e1d8);
-const _sand = Color(0xfff8e8d8);
-const _rust = Color(0xff924828);
+const _forest = MasterCheckDesign.green;
+const _green = MasterCheckDesign.accent;
+const _mint = MasterCheckDesign.sage;
+const _paper = MasterCheckDesign.paper;
+const _white = MasterCheckDesign.surface;
+const _ink = MasterCheckDesign.ink;
+const _muted = MasterCheckDesign.muted;
+const _line = MasterCheckDesign.line;
+const _sand = MasterCheckDesign.warm;
+const _rust = MasterCheckDesign.mutedAccent;
 
 void main() => runApp(const MasterCheckApp());
 
@@ -32,26 +33,9 @@ class MasterCheckApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const mode = String.fromEnvironment('MASTERCHECK_FRONT_MODE', defaultValue: 'demo');
-    final scheme = ColorScheme.fromSeed(seedColor: _green, brightness: Brightness.light,
-      primary: _green, surface: _white, onSurface: _ink);
     return MaterialApp(
       title: 'МастерЧек', debugShowCheckedModeBanner: false, restorationScopeId: 'mastercheck-$mode',
-      theme: ThemeData(
-        useMaterial3: true, colorScheme: scheme, scaffoldBackgroundColor: _paper,
-        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        )),
-        outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 46), foregroundColor: _forest,
-          side: const BorderSide(color: Color(0xffbdcfc3)),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        )),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true, fillColor: _white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
+      theme: MasterCheckDesign.theme(),
       home: switch (mode) {
         'demo' when !kReleaseMode => _Home(controller: controller),
         'staging' when !kReleaseMode => const StagingHome(),
@@ -129,7 +113,7 @@ class _HomeState extends State<_Home> with RestorationMixin {
           IconButton(tooltip: 'Назад', onPressed: c.back, icon: const Icon(Icons.arrow_back_rounded)),
         titleSpacing: c.screen == Screen.home ? 16 : 0,
         title: const Row(children: [
-          _BrandMark(),
+          MasterCheckMark(),
           SizedBox(width: 9),
           Flexible(child: Text('МастерЧек', overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.75))),
@@ -437,30 +421,6 @@ class _HomeState extends State<_Home> with RestorationMixin {
           'Отправить запрос', c.requestSamplePayout), child: const Text('Запросить выплату')),
     ];
   }
-}
-
-class _BrandMark extends StatelessWidget {
-  const _BrandMark();
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 33, height: 33, decoration: BoxDecoration(
-      color: _forest, borderRadius: BorderRadius.circular(10)),
-    child: const CustomPaint(painter: _MarkPainter()),
-  );
-}
-
-class _MarkPainter extends CustomPainter {
-  const _MarkPainter();
-  @override
-  void paint(Canvas c, Size size) {
-    c.scale(size.width / 24, size.height / 24);
-    final p = Paint()..color = const Color(0xfff0e8cd)..strokeWidth = 1.55
-      ..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
-    c.drawPath(Path()..moveTo(5,17)..lineTo(5,7)..lineTo(10,11)..lineTo(15,7)..lineTo(15,11),p);
-    c.drawPath(Path()..moveTo(11,15)..lineTo(14,18)..lineTo(19,12),p);
-  }
-  @override
-  bool shouldRepaint(_MarkPainter oldDelegate) => false;
 }
 
 class _City extends StatelessWidget {

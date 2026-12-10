@@ -7,13 +7,24 @@ import struct
 import zlib
 import time
 from uuid import uuid4
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
 
 def button(page, label):
     page.bring_to_front()
-    page.get_by_role("button", name=label, exact=True).click()
+    target = page.get_by_role("button", name=label, exact=True)
+    if target.count() == 0 and page.url.endswith("/mobile/"):
+        viewport = page.viewport_size
+        page.mouse.move(viewport["width"] // 2, viewport["height"] // 2)
+        page.mouse.wheel(0, -3000)
+        for _ in range(12):
+            if target.count():
+                break
+            page.mouse.wheel(0, 450)
+            page.wait_for_timeout(100)
+    target.click()
 
 
 def textbox(page, label):
@@ -89,21 +100,40 @@ def choose_service(page, purpose, service):
     page.get_by_text(service, exact=False).last.click()
 
 
-def deliver_order(customer, specialist, sender, reviewer, specialist_id):
+def capture(page, folder, name, anchor=None):
+    if not folder:
+        return
+    page.bring_to_front()
+    if anchor:
+        page.get_by_text(anchor, exact=False).first.scroll_into_view_if_needed()
+    page.screenshot(path=str(folder / (name + ".png")), animations="disabled")
+
+
+def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens=None):
     choose_service(customer, "Выбрать услугу для заявки", "Сборка мебели")
+    capture(customer, screens, "04-brief", "Расскажите о задаче")
     button(customer, "Создать учебную заявку")
     (job_id,) = details(customer, r"Заявка: ([a-f0-9-]+) · draft")
     type_flutter(customer, "ID одобренного мастера", specialist_id)
     button(customer, "Назначить мастера")
     details(customer, r"Заявка: ([a-f0-9-]+) · assigned")
+    if screens:
+        button(customer, "Профиль мастера")
+        details(customer, r"Допуск к услуге подтверждён")
+        capture(customer, screens, "03-specialist")
+        customer.get_by_role("button", name="Back").click()
     type_flutter(specialist, "ID заявки", job_id)
     button(specialist, "Открыть заявку")
+    capture(specialist, screens, "26-masterhome")
     button(specialist, "Предложить смету 40 000 ₸")
+    capture(specialist, screens, "27-masterestimate")
     button(specialist, "Согласовать смету")
     button(customer, "Открыть заявку")
+    capture(customer, screens, "05-estimate", "Смета на работы")
     button(customer, "Согласовать смету")
     button(customer, "Выставить учебный счёт")
     (payment_id,) = details(customer, r"Счёт: ([a-f0-9-]+) · pending")
+    capture(customer, screens, "06-payment", "Оплата заказа")
 
     operation = "DEMO-" + uuid4().hex[:12].upper()
     organization = "DEMO-MASTERCHECK"
@@ -119,6 +149,9 @@ def deliver_order(customer, specialist, sender, reviewer, specialist_id):
     assert paid["status"] == "paid"
     button(specialist, "Открыть заявку")
     button(specialist, "Начать работу")
+    button(customer, "Открыть заявку")
+    capture(customer, screens, "07-progress", "Заказ в работе")
+    capture(specialist, screens, "28-mastersubmit", "Сдать работу")
     button(specialist, "Сдать работу")
     return job_id, payment_id
 
@@ -132,8 +165,8 @@ def photo_fixture():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
 
 
-def scenario(browser, base, screen_phone=None):
-    context = browser.new_context(viewport={"width": 540, "height": 1500})
+def scenario(browser, base, screen_phone=None, screens=None, width=540):
+    context = browser.new_context(viewport={"width": width, "height": 844 if width == 390 else 1500})
     errors = []
     context.set_default_timeout(8000)
     pages = [context.new_page() for _ in range(7)]
@@ -141,6 +174,9 @@ def scenario(browser, base, screen_phone=None):
         page.on("pageerror", lambda error: errors.append(str(error)))
 
     customer, specialist, moderator, sender, reviewer, inspector, support = pages
+    if screens:
+        for staff in (moderator, sender, reviewer, inspector, support):
+            staff.set_viewport_size({"width": 1280, "height": 820})
     login_mobile(specialist, base, specialist=True)
     button(specialist, "Режим клиента")
     expect(specialist.get_by_role("button", name="Выбрать услугу для заявки")).to_be_attached()
@@ -152,6 +188,7 @@ def scenario(browser, base, screen_phone=None):
     button(specialist, "Отправить анкету")
     application_id, application_version = details(specialist, r"Анкета: ([a-f0-9-]+) · версия (\d+) · review")
     login_staff(moderator, base, "03")
+    capture(moderator, screens, "30-ops")
     textbox(moderator, "ID анкеты").fill(application_id)
     button(moderator, "Открыть анкету")
     moderator.get_by_label("Что исправить в анкете").fill("Уточните описание примера")
@@ -172,11 +209,22 @@ def scenario(browser, base, screen_phone=None):
     login_mobile(customer, base, screen_phone=screen_phone)
     login_staff(sender, base, "04")
     login_staff(reviewer, base, "05")
-    job_id, _ = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"])
+    job_id, _ = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"], screens)
     details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
     button(customer, "Открыть заявку")
+    capture(customer, screens, "09-handover", "Проверьте результат")
+    button(customer, "Чат заказа")
+    type_flutter(customer, re.compile(r"^Сообщение"), "Синтетическое сообщение по заказу")
+    button(customer, "Отправить сообщение")
+    details(customer, r"Синтетическое сообщение по заказу")
+    capture(customer, screens, "08-chat")
+    customer.get_by_role("button", name="Back").click()
+    button(specialist, "Чат заказа")
+    details(specialist, r"Синтетическое сообщение по заказу")
+    specialist.get_by_role("button", name="Back").click()
     button(customer, "Узнать цену выезда")
     details(customer, r"Цена выезда: (500000) тиын")
+    capture(customer, screens, "14-inspection", "Цена выезда:")
     button(customer, "Забронировать выезд")
     details(customer, r"Выезд: ([a-f0-9-]+) · версия (\d+) · reserved")
     button(customer, "Выбрать другое время выезда")
@@ -214,6 +262,7 @@ def scenario(browser, base, screen_phone=None):
         "ID события выезда": str(uuid4()), "Сумма выезда в тиынах": "500000",
     })
     login_staff(inspector, base, "06")
+    capture(inspector, screens, "31-quality")
     assignment = staff_action(inspector, "Назначение выезда", "Взять выезд", {
         "ID выезда": visit_id, "Версия выезда": str(funded["version"]),
     })
@@ -224,10 +273,12 @@ def scenario(browser, base, screen_phone=None):
     assert report["result"] == "report"
     button(customer, "Открыть заявку")
     details(customer, r"Отчёт выезда: (report) · Учебная проверка завершена")
+    capture(customer, screens, "15-report", "Отчёт о качестве")
     details(customer, r"Заявка: ([a-f0-9-]+) · handover")
     type_flutter(customer, "Причина претензии", "Исправить крепление")
     button(customer, "Подать претензию")
     (work_dispute_id,) = details(customer, r"Претензия: Исправить крепление · open · ([a-f0-9-]+)")
+    capture(customer, screens, "16-dispute", "Есть замечания")
     with customer.expect_file_chooser() as chooser:
         button(customer, "Добавить фото к претензии")
     chooser.value.set_files({"name": "test-evidence.png", "mimeType": "image/png", "buffer": photo_fixture()})
@@ -248,6 +299,7 @@ def scenario(browser, base, screen_phone=None):
     button(customer, "Открыть заявку")
     button(customer, "Подтвердить приёмку")
     details(customer, r"Заявка: ([a-f0-9-]+) · accepted")
+    capture(customer, screens, "10-accepted", "Работа принята")
     button(specialist, "Открыть заявку")
     button(specialist, "Запросить выплату")
     payout_id, version = details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · requested")
@@ -265,9 +317,11 @@ def scenario(browser, base, screen_phone=None):
         "Номер DEMO": reference,
         "ID строки выписки": "statement:" + reference,
     })
+    capture(reviewer, screens, "32-finance")
     assert confirmed["amount"] == {"currency": "KZT", "amountTiyn": 3_520_000}
     button(specialist, "Обновить статус выплаты")
     details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · confirmed")
+    capture(specialist, screens, "29-payout", "Выплата:")
     for partial in [False, True]:
         login_mobile(customer, base, screen_phone=screen_phone)
         login_mobile(specialist, base, specialist=True)
@@ -317,6 +371,7 @@ def scenario(browser, base, screen_phone=None):
         (displayed_job,) = details(customer, rf"Заявка: ([a-f0-9-]+) · {final_job}")
         assert displayed_job == returned_job
         details(customer, rf"Счёт: ([a-f0-9-]+) · {final_payment}")
+        capture(customer, screens, "17-refund", "Счёт:")
         if partial:
             button(specialist, "Открыть заявку")
             button(specialist, "Запросить выплату")
@@ -330,7 +385,11 @@ if __name__ == "__main__":
     parser.add_argument("--base", default="http://127.0.0.1:8790")
     parser.add_argument("--chromium", default="/usr/bin/chromium")
     parser.add_argument("--screen-phone", help="Synthetic test number used in protected screen-code mode")
+    parser.add_argument("--screens", type=Path)
+    parser.add_argument("--width", type=int, default=540)
     args = parser.parse_args()
+    if args.screens:
+        args.screens.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium)
-        scenario(browser, args.base, screen_phone=args.screen_phone)
+        scenario(browser, args.base, screen_phone=args.screen_phone, screens=args.screens, width=args.width)

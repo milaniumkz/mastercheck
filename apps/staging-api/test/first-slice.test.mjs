@@ -123,6 +123,22 @@ test('approved specialist, correction, explicit acceptance, independently reconc
   const stagingJob = '/staging' + jobPath;
   await request(jobPath, { token: reviewer, status: 403 });
   const assigned = await request(stagingJob + '/assignment', { token: customer, body: { version: order.version, specialistId } });
+  const specialistPath = stagingJob + '/specialist';
+  await request(specialistPath, { token: reviewer, status: 403 });
+  const specialistProfile = await request(specialistPath, { token: customer });
+  assert.deepEqual(Object.keys(specialistProfile).sort(), ['approved', 'portfolio', 'service']);
+  assert.equal(specialistProfile.approved, true);
+  assert.ok(specialistProfile.portfolio.every(item => item.categoryId === 'assembly'));
+  const chatPath = stagingJob + '/chat';
+  const chatKey = randomUUID();
+  await request(chatPath, { token: reviewer, status: 403 });
+  await request(chatPath, { token: reviewer, body: { text: 'Blocked' }, status: 403 });
+  const sentChat = await request(chatPath, { token: customer, key: chatKey, body: { text: 'Синтетическое сообщение' } });
+  assert.deepEqual(await request(chatPath, { token: customer, key: chatKey, body: { text: 'Синтетическое сообщение' } }), sentChat);
+  const readChat = await request(chatPath, { token: specialist });
+  assert.equal(readChat.messages.length, 1);
+  assert.equal(readChat.messages[0].text, 'Синтетическое сообщение');
+  assert.equal(readChat.messages[0].mine, false);
   const amount = { currency: 'KZT', amountTiyn: 4_000_000 };
   const agreed = await request(jobPath + '/estimates', {
     token: specialist, body: { jobVersion: assigned.version, works: [{ title: 'Сборка', amount, acceptanceCriteria: 'Шкаф собран' }] },

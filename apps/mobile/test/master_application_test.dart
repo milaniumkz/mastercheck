@@ -39,7 +39,7 @@ void main() {
         find.byType(TextFormField).at(1), 'Собран и отрегулирован');
     await tester.tap(find.text('Далее'));
     await tester.pumpAndSettle();
-    expect(find.text('Сводка'), findsOneWidget);
+    expect(find.text('Проверьте анкету'), findsOneWidget);
     await tester.tap(find.text('Сохранить черновик'));
     await tester.pumpAndSettle();
     expect(find.text('Шаг 5 из 5'), findsOneWidget);

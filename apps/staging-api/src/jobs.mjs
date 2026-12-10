@@ -175,3 +175,49 @@ export async function accept(db, actor, body, id) {
   }
   return jobView(db, await move(db, id, 'accepted'));
 }
+
+export async function readChat(db, actor, id) {
+  const row = await job(db, id, false);
+  party(row, actor);
+  check(row.specialist_id, 409, 'Чат доступен после назначения мастера');
+  const { rows } = await db.query(`
+    SELECT seq, body, created_at, sender_id = $2 AS mine
+    FROM job_chat_messages WHERE job_id = $1
+    ORDER BY seq DESC LIMIT 100
+  `, [id, actor.id]);
+  return { messages: rows.reverse().map(item => ({
+    id: item.seq, text: item.body, mine: item.mine, createdAt: item.created_at.toISOString(),
+  })) };
+}
+
+export async function sendChat(db, actor, body, id) {
+  const row = await job(db, id);
+  party(row, actor);
+  check(row.specialist_id, 409, 'Чат доступен после назначения мастера');
+  const message = body.text.trim();
+  check(message.length > 0, 400, 'Введите сообщение');
+  const result = await first(db, `
+    INSERT INTO job_chat_messages (job_id, sender_id, body) VALUES ($1, $2, $3)
+    RETURNING seq
+  `, [id, actor.id, message]);
+  return { id: result.seq };
+}
+
+export async function readAssignedSpecialist(db, actor, id) {
+  const row = await job(db, id, false);
+  party(row, actor);
+  check(row.specialist_id, 404, 'Мастер не назначен');
+  const profile = await first(db, `
+    SELECT a.portfolio, EXISTS (
+      SELECT 1 FROM category_approvals c WHERE c.account_id = a.account_id
+      AND c.category_id = $2
+    ) AS approved
+    FROM applications a WHERE a.account_id = $1
+  `, [row.specialist_id, row.category_id]);
+  check(profile, 404, 'Анкета мастера недоступна');
+  return {
+    service: findService(row.category_id)?.name,
+    approved: profile.approved,
+    portfolio: profile.portfolio.filter(item => item.categoryId === row.category_id),
+  };
+}
