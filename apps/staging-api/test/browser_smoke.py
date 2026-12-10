@@ -282,17 +282,24 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     })
     report = staff_action(inspector, "Отчёт выезда", "Сохранить отчёт", {
         "ID выезда": visit_id, "Версия выезда": str(assignment["version"]),
-        "Результат (pass, fail, not_tested)": "pass", "Вывод": "Учебная проверка завершена",
+        "Результат (pass, fail, not_tested)": "pass", "Вывод": "Учебная проверка завершена <контроль> & результат",
     })
     assert report["result"] == "report"
     button(customer, "Открыть заявку")
     order_page(customer, "Отчёт о качестве")
     details(customer, r"Учебная проверка завершена")
     details(customer, r"Критерий выполнен")
+    with customer.expect_download() as exported:
+        button(customer, "Скачать отчёт")
+    downloaded = exported.value
+    assert downloaded.suggested_filename == f"MasterCheck-report-{report['id']}.html"
+    document = downloaded.path().read_text(encoding="utf-8")
+    assert "Учебная проверка завершена &lt;контроль&gt; &amp; результат" in document
+    assert "Критерий выполнен" in document
     capture(customer, screens, "15-report", "Отчёт о качестве")
     details(customer, r"Заявка: ([a-f0-9-]+) · handover")
     button(customer, "К приёмке")
-    details(customer, r"Второго списания не будет")
+    details(customer, r"Проверьте результат")
     button(customer, "Есть замечания")
     type_flutter(customer, "Причина претензии", "Исправить крепление")
     button(customer, "Подать претензию")

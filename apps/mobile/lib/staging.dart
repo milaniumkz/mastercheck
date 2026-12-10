@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
+import 'inspection_document.dart';
 import 'service_picker.dart';
 import 'mastercheck_design.dart';
 
@@ -968,6 +969,35 @@ class _StagingHomeState extends State<StagingHome> {
                   ),
               ],
             ),
+            Builder(
+                builder: (buttonContext) => OutlinedButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () {
+                              final box = buttonContext.findRenderObject()!
+                                  as RenderBox;
+                              final origin =
+                                  box.localToGlobal(Offset.zero) & box.size;
+                              perform(() => exportInspectionDocument(
+                                    id: report['id'] as String,
+                                    version: report['version'] as int,
+                                    service: serviceName(current['categoryId']),
+                                    visit: slotLabel(
+                                        inspection!['slotId'] as String),
+                                    result:
+                                        report['result'] == 'nonconformance_act'
+                                            ? 'Нужна корректировка'
+                                            : 'Заключение проверяющего',
+                                    summary: report['summary'] as String,
+                                    checklist: (report['checklist'] as List? ??
+                                            const [])
+                                        .cast<Map>(),
+                                    shareOrigin: origin,
+                                  ));
+                            },
+                      icon: const Icon(Icons.file_download_outlined),
+                      label: const Text('Скачать отчёт'),
+                    )),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: Text('Отчёт не означает приёмку и не запускает выплату.'),
