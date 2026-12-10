@@ -31,7 +31,7 @@ curl --fail http://127.0.0.1:18790/health
 
 ## Запуск через GitHub Actions
 
-В среде [mastercheck-production](https://github.com/milaniumkz/mastercheck/settings/environments) используется секрет `MASTERCHECK_SSH_PASSWORD`. При наличии `MASTERCHECK_SSH_HOST_KEY` workflow сверяет ключ с этим значением. При первом подключении без сохранённого ключа workflow получает публичный ключ по сети и использует его для этого запуска. Публичную строку можно закрепить в `deploy/production/known_hosts` после сверки с консолью хостинга. Контакт Let’s Encrypt можно указать в переменной `MASTERCHECK_ACME_EMAIL`.
+В среде [mastercheck-production](https://github.com/milaniumkz/mastercheck/settings/environments) используется секрет `MASTERCHECK_SSH_PASSWORD`. При наличии `MASTERCHECK_SSH_HOST_KEY` workflow сверяет ключ с этим значением. При первом подключении без сохранённого ключа workflow получает публичный ключ по сети и использует его для этого запуска. Текущий публичный ключ, наблюдавшийся при первой успешной аутентификации, закреплён в `deploy/production/known_hosts` для последующих запусков. При смене ключа сверяйте новый отпечаток через консоль хостинга. Контакт Let’s Encrypt можно указать в переменной `MASTERCHECK_ACME_EMAIL`.
 
 Откройте [Deploy MasterCheck](https://github.com/milaniumkz/mastercheck/actions/workflows/deploy-mastercheck.yml) → **Run workflow** → `main`. Workflow собирает приложение из ветки `codex/staging-first-slice`, запускает отдельный Compose-проект, выпускает сертификат на оба имени и проверяет ответ снаружи. Развернутый выпуск находится по пути `/opt/mastercheck/current`.
 
