@@ -104,6 +104,12 @@ bind('providerRegisterPush', Post, '/auth/provider/push/devices', object({
     ? actor.phone === adminPhone && actor.operator_role === 'moderator'
     : !actor.operator_role || actor.phone === adminPhone && actor.operator_role === 'moderator',
   403, 'Эта роль не может подключить уведомления на платформе');
+  const { rowCount } = await db.query(
+    'SELECT 1 FROM sessions WHERE token_hash = $1 AND expires_at > now() FOR UPDATE', [actor.session_hash],
+  );
+  check(rowCount === 1, 401, 'Session expired');
+  await db.query('DELETE FROM push_devices WHERE session_hash = $1 AND platform = $2 AND token <> $3',
+    [actor.session_hash, platform, token]);
   await db.query(`
     INSERT INTO push_devices (token, session_hash, platform) VALUES ($1, $2, $3)
     ON CONFLICT (token) DO UPDATE SET session_hash = EXCLUDED.session_hash,

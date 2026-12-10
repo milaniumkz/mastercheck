@@ -148,6 +148,8 @@ test('provider login sends codes only through the approved transport and rejects
   await request(pushPath, 403, { method: 'POST', body: device, accessToken: visitor.accessToken });
   await request(pushPath, 201, { method: 'POST', body: device, accessToken: verified.accessToken });
   await request(pushPath, 201, { method: 'POST', body: device, accessToken: verified.accessToken });
+  const rotated = { ...device, token: device.token + '-rotated' };
+  await request(pushPath, 201, { method: 'POST', body: rotated, accessToken: verified.accessToken });
   const { rows: [staff] } = await pool.query("SELECT id FROM accounts WHERE phone = '+77000000010'");
   const { validatePushForAccount } = await import('../src/push.mjs');
   const deliveries = [];
@@ -155,7 +157,7 @@ test('provider login sends codes only through the approved transport and rejects
   const event = { accountId: staff.id, eventId: 'synthetic-001', role: 'moderator', platform: 'web' };
   assert.equal(await validatePushForAccount(pool, simulate, { ...event, role: null }), 0);
   assert.equal(await validatePushForAccount(pool, simulate, event), 1);
-  assert.deepEqual(deliveries, [{ token: device.token, eventId: event.eventId }]);
+  assert.deepEqual(deliveries, [{ token: rotated.token, eventId: event.eventId }]);
   await request('/auth/provider/session/logout', 201, { method: 'POST', accessToken: verified.accessToken });
   assert.equal(await validatePushForAccount(pool, simulate, event), 0);
   await request('/auth/provider/session', 401, { accessToken: verified.accessToken });
