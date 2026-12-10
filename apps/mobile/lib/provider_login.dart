@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'master_application.dart';
 import 'service_picker.dart';
 
 class ProviderLogin extends StatefulWidget {
@@ -33,7 +34,11 @@ class _ProviderLoginState extends State<ProviderLogin> {
   String? _screenCode;
   int _section = 0;
   String _search = '';
-  Service? _trialDraft;
+  final _drafts = <String, Service>{};
+  final _profileName = TextEditingController();
+  MasterApplicationDraft _masterDraft = MasterApplicationDraft();
+  bool _masterMode = false;
+  String _maskedPhone = '';
   Future<List<Service>>? _services;
 
   @override
@@ -108,6 +113,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
     _pushForeground?.cancel();
     _pushOpen?.cancel();
     _phone.dispose();
+    _profileName.dispose();
     _code.dispose();
     _client.close();
     super.dispose();
@@ -188,6 +194,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
         _section = 0;
         _search = '';
         _code.clear();
+        _maskedPhone = '+7 ••• ••• ${phone.substring(phone.length - 4)}';
         _phone.clear();
         _screenCode = null;
         _message = null;
@@ -288,7 +295,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
         _confirmed = false;
         _challenge = null;
         _screenCode = null;
-        _trialDraft = null;
+        _clearWorkspace();
         _message = null;
       });
       return;
@@ -320,6 +327,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
           _confirmed = false;
           _challenge = null;
           _phone.clear();
+          _clearWorkspace();
           _message = null;
         });
     } catch (_) {
@@ -327,6 +335,138 @@ class _ProviderLoginState extends State<ProviderLogin> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _clearWorkspace() {
+    _drafts.clear();
+    _profileName.clear();
+    _masterDraft = MasterApplicationDraft();
+    _masterMode = false;
+    _maskedPhone = '';
+  }
+
+  Future<void> _openMasterApplication() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => MasterApplicationPage(
+        draft: _masterDraft,
+        loadServices: () => _services ??= _loadServices(),
+      ),
+    ));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _editProfile() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: const Text('Личные данные')),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  TextField(
+                    controller: _profileName,
+                    maxLength: 80,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'Имя'),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.phone_outlined),
+                    title: Text(_maskedPhone),
+                    subtitle: Text(
+                        _trial ? 'Номер не подтверждён' : 'Номер подтверждён'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Сохранить'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    if (mounted) setState(() {});
+  }
+
+  List<Widget> _profile(BuildContext context) {
+    final displayName = _profileName.text.trim();
+    return [
+      Card(
+        child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+          title: Text(displayName.isEmpty ? 'Мой аккаунт' : displayName),
+          subtitle: Text(_maskedPhone),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _editProfile,
+        ),
+      ),
+      const SizedBox(height: 12),
+      SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(
+              value: false,
+              label: Text('Клиент'),
+              icon: Icon(Icons.home_outlined)),
+          ButtonSegment(
+              value: true,
+              label: Text('Мастер'),
+              icon: Icon(Icons.handyman_outlined)),
+        ],
+        selected: {_masterMode},
+        onSelectionChanged: (options) =>
+            setState(() => _masterMode = options.single),
+      ),
+      const SizedBox(height: 12),
+      if (_masterMode)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.assignment_ind_outlined),
+            title: const Text('Анкета мастера'),
+            subtitle: Text(_masterDraft.reviewed
+                ? 'Черновик сохранён'
+                : 'Проверка не пройдена'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openMasterApplication,
+          ),
+        )
+      else
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.receipt_long_outlined),
+            title: const Text('Мои заказы'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => setState(() => _section = 1),
+          ),
+        ),
+      if (!_trial &&
+          !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS))
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _enablePush,
+          icon: const Icon(Icons.notifications_outlined),
+          label: const Text('Включить уведомления'),
+        )
+      else
+        const ListTile(
+          leading: Icon(Icons.notifications_outlined),
+          title: Text('Уведомления'),
+          subtitle: Text(
+              'Доступны после подключения подтверждённого входа в приложении'),
+        ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : _logout,
+        icon: const Icon(Icons.logout),
+        label: const Text('Выйти'),
+      ),
+      if (_message != null) Semantics(liveRegion: true, child: Text(_message!)),
+    ];
   }
 
   void _changeNumber() {
@@ -501,12 +641,12 @@ class _ProviderLoginState extends State<ProviderLogin> {
                       for (final service in group.value)
                         ListTile(
                           title: Text(service.name),
-                          trailing: _trial
+                          trailing: _trial && !_masterMode
                               ? IconButton(
                                   tooltip: 'В черновик: ${service.name}',
                                   icon: const Icon(Icons.add_circle_outline),
                                   onPressed: () => setState(() {
-                                    _trialDraft = service;
+                                    _drafts[service.id] = service;
                                     _section = 1;
                                     _search = '';
                                   }),
@@ -526,7 +666,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
     final theme = Theme.of(context);
     return Scaffold(
       backgroundColor: const Color(0xffeef3ee),
-      appBar: AppBar(title: const Text('МастерЧек Pro')),
+      appBar: AppBar(title: const Text('МастерЧек')),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _section,
         onDestinationSelected: (index) => setState(() {
@@ -537,7 +677,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
           NavigationDestination(
               icon: Icon(Icons.home_outlined), label: 'Главная'),
           NavigationDestination(
-              icon: Icon(Icons.description_outlined), label: 'Заявки'),
+              icon: Icon(Icons.receipt_long_outlined), label: 'Заказы'),
           NavigationDestination(
               icon: Icon(Icons.person_outline), label: 'Профиль'),
         ],
@@ -551,40 +691,32 @@ class _ProviderLoginState extends State<ProviderLogin> {
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
               children: [
                 Text(
-                  const ['Каталог услуг', 'Мои заявки', 'Профиль'][_section],
+                  const ['Каталог услуг', 'Мои заказы', 'Профиль'][_section],
                   style: theme.textTheme.headlineMedium
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 16),
                 if (_section == 0) _homeCatalog(),
-                if (_section == 1)
-                  if (_trialDraft case final draft?)
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.description_outlined),
-                        title: Text(draft.name),
-                        subtitle: const Text('Черновик в этой вкладке'),
-                      ),
-                    )
+                if (_section == 1) ...[
+                  if (_drafts.isEmpty)
+                    const Text('Заказов пока нет.')
                   else
-                    const Text('Заявок пока нет.'),
-                if (_section == 2) ...[
-                  if (!_trial &&
-                      !kIsWeb &&
-                      (defaultTargetPlatform == TargetPlatform.android ||
-                          defaultTargetPlatform == TargetPlatform.iOS))
-                    FilledButton(
-                      onPressed: _busy ? null : _enablePush,
-                      child: const Text('Включить уведомления'),
-                    ),
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _logout,
-                    icon: const Icon(Icons.logout),
-                    label: const Text('Выйти'),
-                  ),
-                  if (_message != null)
-                    Semantics(liveRegion: true, child: Text(_message!)),
+                    for (final draft in _drafts.values)
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.description_outlined),
+                          title: Text(draft.name),
+                          subtitle: const Text('Черновик в этой вкладке'),
+                          trailing: IconButton(
+                            tooltip: 'Убрать черновик: ${draft.name}',
+                            icon: const Icon(Icons.remove_circle_outline),
+                            onPressed: () =>
+                                setState(() => _drafts.remove(draft.id)),
+                          ),
+                        ),
+                      ),
                 ],
+                if (_section == 2) ..._profile(context),
               ],
             ),
           ),
@@ -656,7 +788,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text('МастерЧек Pro',
+                  Text('МастерЧек',
                       style: TextStyle(
                         fontSize: wide ? 34 : 24,
                         letterSpacing: -0.5,
