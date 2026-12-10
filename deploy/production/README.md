@@ -31,28 +31,8 @@ curl --fail http://127.0.0.1:18790/health
 
 ## Запуск через GitHub Actions
 
-Откройте среду [mastercheck-production](https://github.com/milaniumkz/mastercheck/settings/environments). Создайте её, если GitHub ещё не показал эту среду. Добавьте в **Environment secrets**:
+В среде [mastercheck-production](https://github.com/milaniumkz/mastercheck/settings/environments) используется секрет `MASTERCHECK_SSH_PASSWORD`. При наличии `MASTERCHECK_SSH_HOST_KEY` workflow сверяет ключ с этим значением. При первом подключении без сохранённого ключа workflow получает публичный ключ по сети и использует его для этого запуска. Публичную строку можно закрепить в `deploy/production/known_hosts` после сверки с консолью хостинга. Контакт Let’s Encrypt можно указать в переменной `MASTERCHECK_ACME_EMAIL`.
 
-| Имя | Значение |
-| --- | --- |
-| `MASTERCHECK_SSH_PASSWORD` | Актуальный SSH-пароль администратора сервера. |
-| `MASTERCHECK_SSH_HOST_KEY` | Полная строка формата `89.126.192.185 ssh-ed25519 <публичный-ключ>` для SSH known_hosts. Получите ключ в панели хостинга или в доверенной консоли VPS из `/etc/ssh/ssh_host_ed25519_key.pub`. Сверьте его отпечаток по `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256`. |
-| `MASTERCHECK_PROVIDER_ENV` | Многострочный файл с переменными из примера ниже. Сохраняйте пароль базы между выпусками. |
+Откройте [Deploy MasterCheck](https://github.com/milaniumkz/mastercheck/actions/workflows/deploy-mastercheck.yml) → **Run workflow** → `main`. Workflow собирает приложение из ветки `codex/staging-first-slice`, запускает отдельный Compose-проект, выпускает сертификат на оба имени и проверяет ответ снаружи. Развернутый выпуск находится по пути `/opt/mastercheck/current`.
 
-В **Environment variables** добавьте `MASTERCHECK_ACME_EMAIL` с рабочим email владельца сертификата.
-
-```dotenv
-MASTERCHECK_DB_PASSWORD=<случайные 32 байта в hex>
-MASTERCHECK_ADMIN_PHONE=+7XXXXXXXXXX
-MASTERCHECK_OTP_SECRET=<другие случайные 32 байта в hex>
-MASTERCHECK_META_API_VERSION=<версия Graph API>
-MASTERCHECK_META_PHONE_ID=<ID телефонного номера>
-MASTERCHECK_META_TOKEN=<токен Meta>
-MASTERCHECK_META_OTP_TEMPLATE=<имя утвержденного шаблона>
-MASTERCHECK_META_OTP_LOCALE=<локаль шаблона>
-MASTERCHECK_META_WABA_ID=<ID аккаунта WhatsApp Business>
-```
-
-На сервере должны быть доступны SSH на порту 22, Docker Compose, работающий Nginx на хосте с подключением `/etc/nginx/conf.d/*.conf` и Certbot. Порты 80 и 443 должны быть доступны для запрошенных имён. Если прокси работает в контейнере или GitHub-hosted runner не допускается к SSH, потребуется адаптация подключения до запуска. Workflow останавливается, если не может проверить SSH, ключ или маршрут ACME.
-
-Откройте [Deploy MasterCheck](https://github.com/milaniumkz/mastercheck/actions/workflows/deploy-mastercheck.yml) → **Run workflow** → `main`. Workflow собирает приложение из ветки `codex/staging-first-slice`, запускает отдельный Compose-проект, выпускает сертификат на оба имени и проверяет ответ снаружи. Развернутый выпуск и приватный файл среды находятся по пути `/opt/mastercheck/current` после успешной выкладки.
+При первом запуске пароль отдельной базы генерируется на VPS. Серверный файл `/etc/mastercheck/provider.env` имеет права `0600` и сохраняется между запусками. Вход изначально отключен через `MASTERCHECK_AUTH_ENABLED=false`. Параметры WhatsApp при подключении действующего адаптера вносятся на VPS по [инструкции](../staging/README.md), затем вход можно включить через `MASTERCHECK_AUTH_ENABLED=true` и повторную выкладку. Активация WhatsApp Web с QR в кабинете пока отсутствует.
