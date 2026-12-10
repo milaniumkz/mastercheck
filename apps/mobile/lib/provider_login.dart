@@ -31,7 +31,8 @@ class _ProviderLoginState extends State<ProviderLogin> {
   bool? _loginAvailable;
   bool _trial = false;
   String? _screenCode;
-  Service? _trialService;
+  int _section = 0;
+  String _search = '';
   Service? _trialDraft;
   Future<List<Service>>? _services;
 
@@ -86,10 +87,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
       if (!mounted) return;
       final selected = await showServicePicker(context, services);
       if (selected != null && mounted) {
-        setState(() {
-          if (_trial && _confirmed) _trialService = selected;
-          _message = '${selected.name} · ${selected.group}';
-        });
+        setState(() => _message = '${selected.name} · ${selected.group}');
       }
     } catch (_) {
       _services = null;
@@ -187,6 +185,8 @@ class _ProviderLoginState extends State<ProviderLogin> {
       if (verify) {
         _accessToken = data['accessToken'] as String?;
         _confirmed = true;
+        _section = 0;
+        _search = '';
         _code.clear();
         _phone.clear();
         _screenCode = null;
@@ -288,7 +288,6 @@ class _ProviderLoginState extends State<ProviderLogin> {
         _confirmed = false;
         _challenge = null;
         _screenCode = null;
-        _trialService = null;
         _trialDraft = null;
         _message = null;
       });
@@ -448,14 +447,157 @@ class _ProviderLoginState extends State<ProviderLogin> {
     ];
   }
 
+  Widget _homeCatalog() {
+    return FutureBuilder<List<Service>>(
+      future: _services ??= _loadServices(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Не удалось загрузить каталог.'),
+              TextButton(
+                onPressed: () => setState(() => _services = _loadServices()),
+                child: const Text('Повторить'),
+              ),
+            ],
+          );
+        }
+        String normalize(String text) =>
+            text.toLowerCase().replaceAll('ё', 'е').trim();
+        final terms = normalize(_search).split(RegExp(r'\s+'));
+        final groups = <String, List<Service>>{};
+        for (final service in snapshot.data!) {
+          final text = normalize(
+              '${service.name} ${service.group} ${service.searchTerms}');
+          if (terms.every(text.contains)) {
+            groups.putIfAbsent(service.group, () => []).add(service);
+          }
+        }
+        return Column(
+          children: [
+            TextField(
+              key: const ValueKey('home-service-search'),
+              onChanged: (value) => setState(() => _search = value),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                labelText: 'Поиск услуг',
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (groups.isEmpty)
+              const Text('Услуги не найдены')
+            else
+              for (final group in groups.entries)
+                Card(
+                  key: ValueKey((group.key, _search.isNotEmpty)),
+                  child: ExpansionTile(
+                    initiallyExpanded: _search.isNotEmpty,
+                    title: Text(group.key),
+                    children: [
+                      for (final service in group.value)
+                        ListTile(
+                          title: Text(service.name),
+                          trailing: _trial
+                              ? IconButton(
+                                  tooltip: 'В черновик: ${service.name}',
+                                  icon: const Icon(Icons.add_circle_outline),
+                                  onPressed: () => setState(() {
+                                    _trialDraft = service;
+                                    _section = 1;
+                                    _search = '';
+                                  }),
+                                )
+                              : null,
+                        ),
+                    ],
+                  ),
+                ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _home(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      backgroundColor: const Color(0xffeef3ee),
+      appBar: AppBar(title: const Text('МастерЧек Pro')),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _section,
+        onDestinationSelected: (index) => setState(() {
+          _section = index;
+          _search = '';
+        }),
+        destinations: const [
+          NavigationDestination(
+              icon: Icon(Icons.home_outlined), label: 'Главная'),
+          NavigationDestination(
+              icon: Icon(Icons.description_outlined), label: 'Заявки'),
+          NavigationDestination(
+              icon: Icon(Icons.person_outline), label: 'Профиль'),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: ListView(
+              key: ValueKey(_section),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+              children: [
+                Text(
+                  const ['Каталог услуг', 'Мои заявки', 'Профиль'][_section],
+                  style: theme.textTheme.headlineMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 16),
+                if (_section == 0) _homeCatalog(),
+                if (_section == 1)
+                  if (_trialDraft case final draft?)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.description_outlined),
+                        title: Text(draft.name),
+                        subtitle: const Text('Черновик в этой вкладке'),
+                      ),
+                    )
+                  else
+                    const Text('Заявок пока нет.'),
+                if (_section == 2) ...[
+                  if (!_trial &&
+                      !kIsWeb &&
+                      (defaultTargetPlatform == TargetPlatform.android ||
+                          defaultTargetPlatform == TargetPlatform.iOS))
+                    FilledButton(
+                      onPressed: _busy ? null : _enablePush,
+                      child: const Text('Включить уведомления'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _logout,
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Выйти'),
+                  ),
+                  if (_message != null)
+                    Semantics(liveRegion: true, child: Text(_message!)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_confirmed) return _home(context);
     final theme = Theme.of(context);
-    final title = _confirmed
-        ? 'Мои заявки'
-        : _challenge == null
-            ? 'Вход по номеру'
-            : 'Введите код';
+    final title = _challenge == null ? 'Вход по номеру' : 'Введите код';
     return Scaffold(
       backgroundColor: const Color(0xffeef3ee),
       body: SafeArea(
@@ -475,39 +617,12 @@ class _ProviderLoginState extends State<ProviderLogin> {
                         letterSpacing: -0.6,
                       )),
                   const SizedBox(height: 24),
-                  if (!_confirmed && (_loginAvailable == true || _trial))
+                  if (_loginAvailable == true || _trial)
                     ..._signInFields(context)
-                  else if (!_confirmed && _loginAvailable == null)
+                  else if (_loginAvailable == null)
                     const Center(child: CircularProgressIndicator())
-                  else if (!_confirmed)
+                  else
                     const Text('Вход временно недоступен.'),
-                  if (_confirmed) ...[
-                    if (_trialDraft != null)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.description_outlined),
-                        title: Text(_trialDraft!.name),
-                        subtitle: const Text('Черновик в этой вкладке'),
-                      ),
-                    if (_trial &&
-                        _trialService != null &&
-                        _trialDraft != _trialService)
-                      FilledButton(
-                        onPressed: () => setState(() {
-                          _trialDraft = _trialService;
-                          _message = null;
-                        }),
-                        child: const Text('Сохранить черновик'),
-                      ),
-                    if (!_trial &&
-                        !kIsWeb &&
-                        (defaultTargetPlatform == TargetPlatform.android ||
-                            defaultTargetPlatform == TargetPlatform.iOS))
-                      FilledButton(
-                        onPressed: _busy ? null : _enablePush,
-                        child: const Text('Включить уведомления'),
-                      ),
-                  ],
                   if (_message != null) ...[
                     const SizedBox(height: 12),
                     Semantics(liveRegion: true, child: Text(_message!)),
@@ -518,11 +633,6 @@ class _ProviderLoginState extends State<ProviderLogin> {
                     icon: const Icon(Icons.grid_view_outlined, size: 18),
                     label: const Text('Каталог услуг'),
                   ),
-                  if (_confirmed)
-                    TextButton(
-                      onPressed: _busy ? null : _logout,
-                      child: const Text('Выйти'),
-                    ),
                 ],
               ),
             );
