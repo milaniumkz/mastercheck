@@ -59,6 +59,14 @@ test('approved specialist, correction, explicit acceptance, independently reconc
   const [customer, specialist, moderator, sender, reviewer, inspector, support] = await Promise.all(
     ['01', '02', '03', '04', '05', '06', '07'].map((suffix) => signIn('+700000000' + suffix)),
   );
+  await request('/staging/desk-summary', { token: customer, status: 403 });
+  const reviewerSummary = await request('/staging/desk-summary', { token: reviewer });
+  assert.deepEqual(reviewerSummary.metrics.map(item => item.label), [
+    'Счета на сверке', 'Переводы на сверке', 'Возвраты на сверке',
+  ]);
+  const moderatorSummary = await request('/staging/desk-summary', { token: moderator });
+  assert.equal(moderatorSummary.metrics[0].label, 'Анкеты на проверке');
+  assert.equal(moderatorSummary.commissionRateBps, 1200);
   const { groups } = await request('/catalog/services');
   const ids = groups.flatMap(({ services }) => services.map(({ id }) => id));
   assert.equal(new Set(ids).size, ids.length);
@@ -143,6 +151,7 @@ test('approved specialist, correction, explicit acceptance, independently reconc
   const agreed = await request(jobPath + '/estimates', {
     token: specialist, body: { jobVersion: assigned.version, works: [{ title: 'Сборка', amount, acceptanceCriteria: 'Шкаф собран' }] },
   });
+  assert.equal(agreed.works[0].acceptanceCriteria, 'Шкаф собран');
   const consent = '/estimates/' + agreed.id + '/consents';
   await request(consent, { token: specialist, body: { version: agreed.version } });
   let job = await request(jobPath, { token: customer });

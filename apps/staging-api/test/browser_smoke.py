@@ -27,6 +27,10 @@ def button(page, label):
     target.click()
 
 
+def order_page(page, label):
+    page.get_by_role("checkbox", name=label, exact=True).click()
+
+
 def textbox(page, label):
     return page.get_by_role("textbox", name=label, exact=True)
 
@@ -110,6 +114,8 @@ def capture(page, folder, name, anchor=None):
 
 
 def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens=None):
+    if customer.get_by_role("button", name="Новая заявка", exact=True).count():
+        button(customer, "Новая заявка")
     choose_service(customer, "Выбрать услугу для заявки", "Сборка мебели")
     capture(customer, screens, "04-brief", "Расскажите о задаче")
     button(customer, "Создать учебную заявку")
@@ -222,6 +228,7 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     button(specialist, "Чат заказа")
     details(specialist, r"Синтетическое сообщение по заказу")
     specialist.get_by_role("button", name="Back").click()
+    order_page(customer, "Проверка качества")
     button(customer, "Узнать цену выезда")
     details(customer, r"Цена выезда: (500000) тиын")
     capture(customer, screens, "14-inspection", "Цена выезда:")
@@ -240,6 +247,7 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
         "ID события выезда": str(uuid4()), "Сумма выезда в тиынах": "500000",
     })
     button(customer, "Открыть заявку")
+    order_page(customer, "Проверка качества")
     button(customer, "Отменить выезд и запросить возврат")
     (visit_refund,) = details(customer, r"Возврат за выезд: ([a-f0-9-]+) · requested")
     registered_visit_refund = {
@@ -252,6 +260,7 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     })
     assert settled_visit_refund["status"] == "confirmed"
     button(customer, "Открыть заявку")
+    order_page(customer, "Проверка качества")
     details(customer, r"Возврат за выезд подтверждён: (5000) ₸")
     button(customer, "Узнать цену выезда")
     button(customer, "Забронировать выезд")
@@ -272,9 +281,11 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     })
     assert report["result"] == "report"
     button(customer, "Открыть заявку")
+    order_page(customer, "Отчёт о качестве")
     details(customer, r"Отчёт выезда: (report) · Учебная проверка завершена")
     capture(customer, screens, "15-report", "Отчёт о качестве")
     details(customer, r"Заявка: ([a-f0-9-]+) · handover")
+    order_page(customer, "Претензия")
     type_flutter(customer, "Причина претензии", "Исправить крепление")
     button(customer, "Подать претензию")
     (work_dispute_id,) = details(customer, r"Претензия: Исправить крепление · open · ([a-f0-9-]+)")
@@ -293,7 +304,9 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     support.wait_for_function("""() => { const image = document.querySelector('img[alt="Фото к претензии"]'); return image?.complete && image.naturalWidth > 0; }""")
     expect(customer.get_by_role("button", name="Подтвердить приёмку")).to_have_count(0)
     button(specialist, "Открыть заявку")
+    order_page(specialist, "Претензия")
     button(specialist, "Взять на исправление")
+    order_page(specialist, "Заказ")
     button(specialist, "Сдать работу")
     details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
     button(customer, "Открыть заявку")
@@ -301,6 +314,7 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     details(customer, r"Заявка: ([a-f0-9-]+) · accepted")
     capture(customer, screens, "10-accepted", "Работа принята")
     button(specialist, "Открыть заявку")
+    order_page(specialist, "Выплата")
     button(specialist, "Запросить выплату")
     payout_id, version = details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · requested")
 
@@ -328,17 +342,22 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
         returned_job, original_payment = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"])
         details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
         button(customer, "Открыть заявку")
+        order_page(customer, "Претензия")
         type_flutter(customer, "Причина претензии", "Неустранимый недостаток")
         button(customer, "Подать претензию")
         (dispute_id,) = details(customer, r"Претензия: Неустранимый недостаток · open · ([a-f0-9-]+)")
         button(specialist, "Открыть заявку")
+        order_page(specialist, "Претензия")
         if partial:
             type_flutter(specialist, "Принятая стоимость, ₸", "30000")
             button(specialist, "Предложить частичную приёмку")
+            order_page(specialist, "Возврат")
             details(specialist, r"Частичная приёмка: (30000) ₸")
             button(customer, "Открыть заявку")
+            order_page(customer, "Возврат")
             details(customer, r"К возврату: (10000) ₸")
             button(customer, "Подтвердить частичную приёмку")
+            order_page(customer, "Претензия")
             _, dispute_version = details(customer, r"Претензия: Неустранимый недостаток · return_review · ([a-f0-9-]+) · версия (\d+)")
         else:
             button(specialist, "Передать на проверку возврата")
@@ -371,9 +390,11 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
         (displayed_job,) = details(customer, rf"Заявка: ([a-f0-9-]+) · {final_job}")
         assert displayed_job == returned_job
         details(customer, rf"Счёт: ([a-f0-9-]+) · {final_payment}")
-        capture(customer, screens, "17-refund", "Счёт:")
+        order_page(customer, "Возврат")
+        capture(customer, screens, "17-refund", "Решение по претензии")
         if partial:
             button(specialist, "Открыть заявку")
+            order_page(specialist, "Выплата")
             button(specialist, "Запросить выплату")
             _, _ = details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · requested")
     assert not errors, errors

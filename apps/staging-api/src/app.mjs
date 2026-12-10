@@ -13,6 +13,7 @@ import { checkWhatsApp } from './whatsapp-preflight.mjs';
 import { groups } from './catalog.mjs';
 import * as identity from './identity.mjs';
 import * as jobs from './jobs.mjs';
+import { deskSummary } from './desk.mjs';
 import * as inspections from './inspections.mjs';
 import * as evidence from './evidence.mjs';
 import * as disputes from './disputes.mjs';
@@ -191,6 +192,7 @@ bind('requestApplicationChanges', Post, '/staging/applications/:id/changes', obj
 bind('approveApplication', Post, '/staging/applications/:id/approval', object({ version, categoryId: { type: 'string', minLength: 1, maxLength: 96 } }), identity.approve, command);
 bind('createJob', Post, '/jobs', 'NewJob', jobs.createJob, command);
 bind('readJob', Get, '/jobs/:id', null, jobs.readJob);
+bind('deskSummary', Get, '/staging/desk-summary', null, deskSummary);
 bind('readChat', Get, '/staging/jobs/:id/chat', null, jobs.readChat);
 bind('readAssignedSpecialist', Get, '/staging/jobs/:id/specialist', null, jobs.readAssignedSpecialist);
 bind('sendChat', Post, '/staging/jobs/:id/chat', object({

@@ -18,7 +18,20 @@ class StagingHome extends StatefulWidget {
   State<StagingHome> createState() => _StagingHomeState();
 }
 
+enum _OrderPage {
+  order('Заказ'),
+  quality('Проверка качества'),
+  report('Отчёт о качестве'),
+  dispute('Претензия'),
+  refund('Возврат'),
+  payout('Выплата');
+
+  const _OrderPage(this.label);
+  final String label;
+}
+
 class _StagingHomeState extends State<StagingHome> {
+  _OrderPage _orderPage = _OrderPage.order;
   final client = http.Client();
   final code = TextEditingController();
   final enteredPhone = TextEditingController();
@@ -288,6 +301,7 @@ class _StagingHomeState extends State<StagingHome> {
     if (order?['id'] != refreshed['id']) {
       payout = null;
       inspectionQuote = null;
+      _orderPage = _OrderPage.order;
     }
     final activeDispute = refreshed['disputeOpen'] == true
         ? await api('/staging/jobs/${refreshed['id']}/dispute')
@@ -546,20 +560,70 @@ class _StagingHomeState extends State<StagingHome> {
     return label == null ? slot : '${label.group(1)} · 15:00 (Павлодар)';
   }
 
+  Widget _orderFacts(String title, List<Widget> rows) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(title,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  ...rows,
+                ]),
+          ),
+        ),
+      );
+
+  Widget _workLine(Map work, {bool showPrice = true}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(work['title'] as String)),
+          if (showPrice)
+            if (work['amount']?['amountTiyn'] case final int amount)
+              Text('${formatTiyn(amount)} ₸'),
+        ]),
+      );
+
   List<Widget> jobControls() {
     final current = order;
     final agreed = estimate;
     final partial = dispute?['partialProposal'] as Json?;
+    final works = (agreed?['works'] as List? ?? const []).cast<Map>();
     final path = '/jobs/${current?['id']}';
     final stagePath = '/staging$path';
     final version = current?['version'];
     final state = current?['status'];
+    final available = [
+      _OrderPage.order,
+      if (!specialist &&
+          (state == 'handover' ||
+              inspection != null ||
+              lastInspectionRefund != null))
+        _OrderPage.quality,
+      if (inspection?['report'] != null) _OrderPage.report,
+      if ((!specialist && state == 'handover') ||
+          current?['disputeOpen'] == true)
+        _OrderPage.dispute,
+      if (current?['disputeOpen'] == true ||
+          state == 'cancelled' ||
+          ['refunded', 'partially_refunded', 'return_pending']
+              .contains(payment?['status']))
+        _OrderPage.refund,
+      if (specialist && (state == 'accepted' || payout != null))
+        _OrderPage.payout,
+    ];
+    final page = available.contains(_orderPage) ? _orderPage : _OrderPage.order;
     return [
-      sectionHeader('Заказы', specialist ? 'Мои рабочие заказы' : 'Мои заказы'),
-      if (!specialist)
+      if (current == null || page == _OrderPage.order && state == 'draft')
+        sectionHeader(
+            'Заказы', specialist ? 'Мои рабочие заказы' : 'Мои заказы'),
+      if (!specialist && (current == null || state == 'draft'))
         action('Выбрать услугу для заявки',
             () => selectService(forApplication: false)),
-      if (!specialist && selectedJob != null) ...[
+      if (!specialist && selectedJob != null && current == null) ...[
         sectionHeader('Новая заявка', 'Расскажите о задаче'),
         details('Выбранная услуга: ${selectedJob!.name}'),
         field(scope, 'Описание заявки'),
@@ -581,31 +645,33 @@ class _StagingHomeState extends State<StagingHome> {
         }),
       ],
       field(jobId, 'ID заявки'),
-      action('Открыть заявку', refreshOrder),
+      action('Открыть заявку', () async {
+        _orderPage = _OrderPage.order;
+        await refreshOrder();
+      }),
+      if (current != null && !specialist)
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                    order = null;
+                    jobId.clear();
+                    selectedJob = null;
+                    _orderPage = _OrderPage.order;
+                  }),
+          child: const Text('Новая заявка'),
+        ),
       if (current != null) ...[
-        sectionHeader(
-            'Заказ',
-            switch (state) {
-              'assigned' when agreed != null =>
-                specialist ? 'Смета для клиента' : 'Смета на работы',
-              'estimate_agreed' => 'Оплата заказа',
-              'paid' ||
-              'in_progress' =>
-                specialist ? 'Сдать работу' : 'Заказ в работе',
-              'handover' => 'Проверьте результат',
-              'accepted' => 'Работа принята',
-              _ => current['title'] as String? ?? 'Детали заказа',
-            }),
-        if (agreed != null)
-          amountCard(
-            payment == null ? 'Сумма заказа' : 'Сумма счёта',
-            agreed['total']['amountTiyn'] as int,
-          ),
-        if (state != 'draft')
-          action('Чат заказа', () => openChat(current['id'] as String)),
-        if (!specialist && state != 'draft')
-          action(
-              'Профиль мастера', () => openSpecialist(current['id'] as String)),
+        if (available.length > 1)
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final item in available)
+              ChoiceChip(
+                label: Text(item.label),
+                selected: item == page,
+                onSelected:
+                    busy ? null : (_) => setState(() => _orderPage = item),
+              ),
+          ]),
         details('Заявка: ${current['id']} · $state'),
         details('Услуга: ${serviceName(current['categoryId'])}'),
         if (agreed != null)
@@ -616,261 +682,344 @@ class _StagingHomeState extends State<StagingHome> {
         if (payout != null)
           details(
               'Выплата: ${payout!['id']} · версия ${payout!['version']} · ${payout!['status']}'),
-        if (!specialist && state == 'draft') ...[
-          field(specialistId, 'ID одобренного мастера'),
-          action('Назначить мастера', () async {
-            await api('$stagePath/assignment', body: {
-              'version': version,
-              'specialistId': specialistId.text.trim()
-            });
-            await refreshOrder();
-          }),
-        ],
-        if (specialist && state == 'assigned' && agreed == null)
-          action('Предложить смету 40 000 ₸', () async {
-            await api('$path/estimates', body: {
-              'jobVersion': version,
-              'works': [
-                {
-                  'title': serviceName(current['categoryId']),
-                  'acceptanceCriteria': 'Выполнена согласованная работа',
-                  'amount': {'currency': 'KZT', 'amountTiyn': 4000000},
-                }
-              ],
-            });
-            await refreshOrder();
-          }),
-        if (state == 'assigned' && agreed != null)
-          action('Согласовать смету', () async {
-            await api('/estimates/${agreed['id']}/consents',
-                body: {'version': agreed['version']});
-            await refreshOrder();
-          }),
-        if (!specialist && state == 'estimate_agreed' && payment == null)
-          action('Выставить учебный счёт', () async {
-            await api('$path/payment-intents', body: {'version': version});
-            await refreshOrder();
-          }),
-        if (specialist && state == 'paid')
-          action('Начать работу', () async {
-            await api('$stagePath/work-start', body: {'version': version});
-            await refreshOrder();
-          }),
-        if (specialist && state == 'in_progress')
-          action('Сдать работу', () async {
-            await api('$path/handovers', body: {
-              'jobVersion': version,
-              'note': 'Учебная сборка завершена'
-            });
-            await refreshOrder();
-          }),
-        if (lastInspectionRefund != null)
-          details(
-              'Возврат за выезд подтверждён: ${formatTiyn(lastInspectionRefund!['amount']['amountTiyn'] as int)} ₸'),
-        if (inspection != null) ...[
-          sectionHeader('Отдел качества', 'Проверка качества'),
-          details(
-              'Выезд: ${inspection!['id']} · версия ${inspection!['version']} · ${inspection!['status']}'),
-          details('Счёт выезда: ${inspection!['paymentIntentId']}'),
-          if (inspection!['refund'] case final Map refund)
-            details('Возврат за выезд: ${refund['id']} · ${refund['status']}'),
-          if (inspection!['slotId'] case final String slot)
-            details('Время выезда: ${slotLabel(slot)}'),
-          if (inspection!['report'] case final Map report) ...[
-            sectionHeader('Выезд', 'Отчёт о качестве'),
-            details('Отчёт выезда: ${report['result']} · ${report['summary']}'),
-          ],
-        ],
-        if (!specialist &&
-            state == 'handover' &&
-            (inspection == null ||
-                ['reserved', 'paid'].contains(inspection!['status']))) ...[
-          action(
-              inspection == null
-                  ? 'Узнать цену выезда'
-                  : 'Выбрать другое время выезда', () async {
-            final quote =
-                await api('/inspection-quotes?jobId=${current['id']}');
-            final slots = (quote['availableSlotIds'] as List).cast<String>();
-            inspectionQuote = quote;
-            inspectionSlot = slots.isEmpty ? null : slots.first;
-          }),
-          if (inspectionQuote case final Json quote) ...[
-            if (inspection == null)
-              details('Цена выезда: ${quote['price']['amountTiyn']} тиын'),
-            if (inspectionSlot == null)
-              const Text('Свободных слотов пока нет')
-            else ...[
-              DropdownButtonFormField<String>(
-                key: ValueKey(quote['id']),
-                initialValue: inspectionSlot,
-                decoration: const InputDecoration(labelText: 'Время выезда'),
-                items: [
-                  for (final slot
-                      in (quote['availableSlotIds'] as List).cast<String>())
-                    DropdownMenuItem(value: slot, child: Text(slotLabel(slot))),
-                ],
-                onChanged: busy
-                    ? null
-                    : (slot) => setState(() => inspectionSlot = slot),
-              ),
-              action(
-                  inspection == null
-                      ? 'Забронировать выезд'
-                      : 'Перенести выезд', () async {
-                final selection = {
-                  'quoteId': quote['id'],
-                  'slotId': inspectionSlot
-                };
-                final visit = inspection;
-                if (visit == null) {
-                  await api('$path/inspections',
-                      body: {...selection, 'jobVersion': version});
-                } else {
-                  await api('/staging/inspections/${visit['id']}/reschedule',
-                      body: {...selection, 'version': visit['version']});
-                }
-                inspectionQuote = null;
-                await refreshOrder();
+        if (page == _OrderPage.order) ...[
+          sectionHeader(
+              'Заказ',
+              switch (state) {
+                'assigned' when agreed != null =>
+                  specialist ? 'Смета для клиента' : 'Смета на работы',
+                'estimate_agreed' => 'Оплата заказа',
+                'paid' ||
+                'in_progress' =>
+                  specialist ? 'Сдать работу' : 'Заказ в работе',
+                'handover' => 'Проверьте результат',
+                'accepted' => 'Работа принята',
+                _ => current['title'] as String? ?? 'Детали заказа',
               }),
-            ],
+          if (agreed != null)
+            amountCard(
+              payment == null ? 'Сумма заказа' : 'Сумма счёта',
+              agreed['total']['amountTiyn'] as int,
+            ),
+          if (state == 'assigned' && works.isNotEmpty)
+            _orderFacts('Объём работ', [
+              for (final work in works) _workLine(work),
+            ]),
+          if (state == 'handover' && works.isNotEmpty)
+            _orderFacts('Что согласовали', [
+              for (final work in works)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.check_circle_outline),
+                  title: Text(work['title'] as String),
+                  subtitle: Text(work['acceptanceCriteria'] as String),
+                ),
+            ]),
+          if (state == 'estimate_agreed' && payment != null)
+            _orderFacts('Оплата', [
+              const Text('Kaspi Pay'),
+              Text(payment!['status'] == 'pending'
+                  ? 'Ожидается подтверждение по выписке'
+                  : 'Статус счёта: ${payment!['status']}'),
+            ]),
+          if (['paid', 'in_progress'].contains(state))
+            _orderFacts('Ход заказа', [
+              const Text('Оплата подтверждена'),
+              Text(state == 'paid'
+                  ? 'Ожидается начало работы'
+                  : 'Мастер начал работу'),
+            ]),
+          if (state != 'draft')
+            action('Чат заказа', () => openChat(current['id'] as String)),
+          if (!specialist && state != 'draft')
+            action('Профиль мастера',
+                () => openSpecialist(current['id'] as String)),
+          if (!specialist && state == 'draft') ...[
+            field(specialistId, 'ID одобренного мастера'),
+            action('Назначить мастера', () async {
+              await api('$stagePath/assignment', body: {
+                'version': version,
+                'specialistId': specialistId.text.trim()
+              });
+              await refreshOrder();
+            }),
           ],
-        ],
-        if (!specialist && ['reserved', 'paid'].contains(inspection?['status']))
-          action(
-              inspection?['status'] == 'paid'
-                  ? 'Отменить выезд и запросить возврат'
-                  : 'Отменить неоплаченный выезд', () async {
-            final visit = inspection!;
-            await api('/staging/inspections/${visit['id']}/cancellation',
-                body: {'version': visit['version']});
-            inspectionQuote = null;
-            await refreshOrder();
-          }),
-        if (dispute != null && current['disputeOpen'] == true) ...[
-          sectionHeader('Претензия', 'Есть замечания'),
-          details(
-              'Претензия: ${dispute!['reason']} · ${dispute!['status']} · ${dispute!['id']} · версия ${dispute!['version']}'),
-        ],
-        if (specialist &&
-            dispute?['status'] == 'open' &&
-            current['disputeOpen'] == true) ...[
-          field(partialAmount, 'Принятая стоимость, ₸'),
-          action('Предложить частичную приёмку', () async {
-            final input = partialAmount.text.trim().replaceAll(',', '.');
-            final parsed =
-                RegExp(r'^(\d{1,12})(?:\.(\d{1,2}))?$').firstMatch(input);
-            if (parsed == null)
-              throw StateError(
-                  'Введите сумму в тенге, не более двух знаков после запятой');
-            final tiyn = int.parse(parsed.group(1)!) * 100 +
-                int.parse((parsed.group(2) ?? '').padRight(2, '0'));
-            await api('/disputes/${dispute!['id']}/proposals', body: {
-              'version': dispute!['version'],
-              'kind': 'partial_acceptance',
-              'reason': 'Предлагаю согласовать стоимость выполненной части',
-              'amount': {'currency': 'KZT', 'amountTiyn': tiyn},
-            });
-            partialAmount.clear();
-            await refreshOrder();
-          }),
-        ],
-        if (partial != null &&
-            agreed != null &&
-            current['disputeOpen'] == true) ...[
-          sectionHeader('Возврат', 'Решение по претензии'),
-          details(
-              'Частичная приёмка: ${formatTiyn(partial['acceptedAmount']['amountTiyn'] as int)} ₸'),
-          details(
-              'К возврату: ${formatTiyn((agreed['total']['amountTiyn'] as int) - (partial['acceptedAmount']['amountTiyn'] as int))} ₸'),
-          if (dispute?['status'] == 'return_review')
-            const Text('Ожидается согласование и сверка возврата')
-          else if (!specialist &&
-              dispute?['status'] == 'awaiting_agreement') ...[
-            action('Подтвердить частичную приёмку', () async {
+          if (specialist && state == 'assigned' && agreed == null)
+            action('Предложить смету 40 000 ₸', () async {
+              await api('$path/estimates', body: {
+                'jobVersion': version,
+                'works': [
+                  {
+                    'title': serviceName(current['categoryId']),
+                    'acceptanceCriteria': 'Выполнена согласованная работа',
+                    'amount': {'currency': 'KZT', 'amountTiyn': 4000000},
+                  }
+                ],
+              });
+              await refreshOrder();
+            }),
+          if (state == 'assigned' && agreed != null)
+            action('Согласовать смету', () async {
+              await api('/estimates/${agreed['id']}/consents',
+                  body: {'version': agreed['version']});
+              await refreshOrder();
+            }),
+          if (!specialist && state == 'estimate_agreed' && payment == null)
+            action('Выставить учебный счёт', () async {
+              await api('$path/payment-intents', body: {'version': version});
+              await refreshOrder();
+            }),
+          if (specialist && state == 'paid')
+            action('Начать работу', () async {
+              await api('$stagePath/work-start', body: {'version': version});
+              await refreshOrder();
+            }),
+          if (specialist && state == 'in_progress')
+            action('Сдать работу', () async {
+              await api('$path/handovers', body: {
+                'jobVersion': version,
+                'note': 'Учебная сборка завершена'
+              });
+              await refreshOrder();
+            }),
+          if (!specialist &&
+              state == 'handover' &&
+              agreed != null &&
+              current['disputeOpen'] == false)
+            action('Подтвердить приёмку', () async {
               await api('$path/acceptances', body: {
                 'jobVersion': version,
                 'estimateId': agreed['id'],
                 'estimateVersion': agreed['version'],
-                'acceptedAmount': partial['acceptedAmount'],
-                'agreedPartialResolutionId': partial['id'],
+                'acceptedAmount': agreed['total'],
                 'confirmed': true,
               });
               await refreshOrder();
             }),
-            action('Отклонить предложение', () async {
-              await api('/staging/disputes/${dispute!['id']}/decline-partial',
-                  body: {'version': dispute!['version']});
+        ] else if (page == _OrderPage.quality) ...[
+          sectionHeader('Отдел качества', 'Проверка качества'),
+          if (lastInspectionRefund != null)
+            details(
+                'Возврат за выезд подтверждён: ${formatTiyn(lastInspectionRefund!['amount']['amountTiyn'] as int)} ₸'),
+          if (inspection != null) ...[
+            details(
+                'Выезд: ${inspection!['id']} · версия ${inspection!['version']} · ${inspection!['status']}'),
+            details('Счёт выезда: ${inspection!['paymentIntentId']}'),
+            if (inspection!['refund'] case final Map refund)
+              details(
+                  'Возврат за выезд: ${refund['id']} · ${refund['status']}'),
+            if (inspection!['slotId'] case final String slot)
+              details('Время выезда: ${slotLabel(slot)}'),
+          ],
+          if (!specialist &&
+              state == 'handover' &&
+              (inspection == null ||
+                  ['reserved', 'paid'].contains(inspection!['status']))) ...[
+            action(
+                inspection == null
+                    ? 'Узнать цену выезда'
+                    : 'Выбрать другое время выезда', () async {
+              final quote =
+                  await api('/inspection-quotes?jobId=${current['id']}');
+              final slots = (quote['availableSlotIds'] as List).cast<String>();
+              inspectionQuote = quote;
+              inspectionSlot = slots.isEmpty ? null : slots.first;
+            }),
+            if (inspectionQuote case final Json quote) ...[
+              if (inspection == null) ...[
+                amountCard(
+                    'Стоимость выезда', quote['price']['amountTiyn'] as int),
+                details('Цена выезда: ${quote['price']['amountTiyn']} тиын'),
+              ],
+              if (inspectionSlot == null)
+                const Text('Свободных слотов пока нет')
+              else ...[
+                DropdownButtonFormField<String>(
+                  key: ValueKey(quote['id']),
+                  initialValue: inspectionSlot,
+                  decoration: const InputDecoration(labelText: 'Время выезда'),
+                  items: [
+                    for (final slot
+                        in (quote['availableSlotIds'] as List).cast<String>())
+                      DropdownMenuItem(
+                          value: slot, child: Text(slotLabel(slot))),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (slot) => setState(() => inspectionSlot = slot),
+                ),
+                action(
+                    inspection == null
+                        ? 'Забронировать выезд'
+                        : 'Перенести выезд', () async {
+                  final selection = {
+                    'quoteId': quote['id'],
+                    'slotId': inspectionSlot
+                  };
+                  final visit = inspection;
+                  if (visit == null) {
+                    await api('$path/inspections',
+                        body: {...selection, 'jobVersion': version});
+                  } else {
+                    await api('/staging/inspections/${visit['id']}/reschedule',
+                        body: {...selection, 'version': visit['version']});
+                  }
+                  inspectionQuote = null;
+                  await refreshOrder();
+                }),
+              ],
+            ],
+          ],
+          if (!specialist &&
+              ['reserved', 'paid'].contains(inspection?['status']))
+            action(
+                inspection?['status'] == 'paid'
+                    ? 'Отменить выезд и запросить возврат'
+                    : 'Отменить неоплаченный выезд', () async {
+              final visit = inspection!;
+              await api('/staging/inspections/${visit['id']}/cancellation',
+                  body: {'version': visit['version']});
+              inspectionQuote = null;
+              await refreshOrder();
+            }),
+        ] else if (page == _OrderPage.report) ...[
+          if (inspection!['report'] case final Map report) ...[
+            sectionHeader('Выезд', 'Отчёт о качестве'),
+            _orderFacts('Заключение проверяющего', [
+              details(
+                  'Отчёт выезда: ${report['result']} · ${report['summary']}'),
+            ]),
+          ],
+        ] else if (page == _OrderPage.dispute) ...[
+          if (dispute == null) sectionHeader('Претензия', 'Есть замечания'),
+          if (dispute != null && current['disputeOpen'] == true) ...[
+            sectionHeader('Претензия', 'Есть замечания'),
+            details(
+                'Претензия: ${dispute!['reason']} · ${dispute!['status']} · ${dispute!['id']} · версия ${dispute!['version']}'),
+          ],
+          if (specialist &&
+              dispute?['status'] == 'open' &&
+              current['disputeOpen'] == true) ...[
+            field(partialAmount, 'Принятая стоимость, ₸'),
+            action('Предложить частичную приёмку', () async {
+              final input = partialAmount.text.trim().replaceAll(',', '.');
+              final parsed =
+                  RegExp(r'^(\d{1,12})(?:\.(\d{1,2}))?$').firstMatch(input);
+              if (parsed == null)
+                throw StateError(
+                    'Введите сумму в тенге, не более двух знаков после запятой');
+              final tiyn = int.parse(parsed.group(1)!) * 100 +
+                  int.parse((parsed.group(2) ?? '').padRight(2, '0'));
+              await api('/disputes/${dispute!['id']}/proposals', body: {
+                'version': dispute!['version'],
+                'kind': 'partial_acceptance',
+                'reason': 'Предлагаю согласовать стоимость выполненной части',
+                'amount': {'currency': 'KZT', 'amountTiyn': tiyn},
+              });
+              partialAmount.clear();
               await refreshOrder();
             }),
           ],
-        ],
-        if (dispute != null && current['disputeOpen'] == true) ...[
-          for (final (index, photo) in disputePhotos.indexed)
-            action('Открыть фото ${index + 1}',
-                () => previewDisputePhoto(photo['id'] as String)),
-          if (!specialist && disputePhotos.length < 3)
-            action('Добавить фото к претензии',
-                () => addDisputePhoto(dispute!['id'] as String)),
-        ],
-        if (!specialist &&
-            state == 'handover' &&
-            current['disputeOpen'] == false) ...[
-          field(disputeReason, 'Причина претензии'),
-          action('Подать претензию', () async {
-            await api('$path/disputes', body: {
-              'jobVersion': version,
-              'reason': disputeReason.text.trim(),
-            });
-            disputeReason.clear();
-            await refreshOrder();
-          }),
-        ],
-        if (specialist &&
-            current['disputeOpen'] == true &&
-            dispute?['status'] == 'open')
-          action('Взять на исправление', () async {
-            await api('/disputes/${dispute!['id']}/proposals', body: {
-              'version': dispute!['version'],
-              'kind': 'repair',
-              'reason': 'Исправлю замечания и сдам работу повторно',
-            });
-            await refreshOrder();
-          }),
-        if (specialist &&
-            current['disputeOpen'] == true &&
-            dispute?['status'] == 'open')
-          action('Передать на проверку возврата', () async {
-            await api('/staging/disputes/${dispute!['id']}/return-review',
-                body: {
-                  'version': dispute!['version'],
-                  'reason': 'Исправление невозможно',
+          if (dispute != null && current['disputeOpen'] == true) ...[
+            for (final (index, photo) in disputePhotos.indexed)
+              action('Открыть фото ${index + 1}',
+                  () => previewDisputePhoto(photo['id'] as String)),
+            if (!specialist && disputePhotos.length < 3)
+              action('Добавить фото к претензии',
+                  () => addDisputePhoto(dispute!['id'] as String)),
+          ],
+          if (!specialist &&
+              state == 'handover' &&
+              current['disputeOpen'] == false) ...[
+            field(disputeReason, 'Причина претензии'),
+            action('Подать претензию', () async {
+              await api('$path/disputes', body: {
+                'jobVersion': version,
+                'reason': disputeReason.text.trim(),
+              });
+              disputeReason.clear();
+              await refreshOrder();
+            }),
+          ],
+          if (specialist &&
+              current['disputeOpen'] == true &&
+              dispute?['status'] == 'open')
+            action('Взять на исправление', () async {
+              await api('/disputes/${dispute!['id']}/proposals', body: {
+                'version': dispute!['version'],
+                'kind': 'repair',
+                'reason': 'Исправлю замечания и сдам работу повторно',
+              });
+              await refreshOrder();
+            }),
+          if (specialist &&
+              current['disputeOpen'] == true &&
+              dispute?['status'] == 'open')
+            action('Передать на проверку возврата', () async {
+              await api('/staging/disputes/${dispute!['id']}/return-review',
+                  body: {
+                    'version': dispute!['version'],
+                    'reason': 'Исправление невозможно',
+                  });
+              await refreshOrder();
+            }),
+        ] else if (page == _OrderPage.refund) ...[
+          sectionHeader('Возврат', 'Решение по претензии'),
+          if (dispute != null && partial == null)
+            _orderFacts(
+                'Состояние претензии', [Text(dispute!['reason'] as String)]),
+          if (payment != null)
+            _orderFacts('Состояние счёта', [
+              Text(switch (payment!['status']) {
+                'refunded' => 'Возврат подтверждён',
+                'partially_refunded' => 'Частичный возврат подтверждён',
+                'return_pending' => 'Возврат ожидает сверки',
+                _ => 'Подтверждение возврата ещё не получено',
+              }),
+            ]),
+          if (partial != null &&
+              agreed != null &&
+              current['disputeOpen'] == true) ...[
+            details(
+                'Частичная приёмка: ${formatTiyn(partial['acceptedAmount']['amountTiyn'] as int)} ₸'),
+            details(
+                'К возврату: ${formatTiyn((agreed['total']['amountTiyn'] as int) - (partial['acceptedAmount']['amountTiyn'] as int))} ₸'),
+            if (dispute?['status'] == 'return_review')
+              const Text('Ожидается согласование и сверка возврата')
+            else if (!specialist &&
+                dispute?['status'] == 'awaiting_agreement') ...[
+              action('Подтвердить частичную приёмку', () async {
+                await api('$path/acceptances', body: {
+                  'jobVersion': version,
+                  'estimateId': agreed['id'],
+                  'estimateVersion': agreed['version'],
+                  'acceptedAmount': partial['acceptedAmount'],
+                  'agreedPartialResolutionId': partial['id'],
+                  'confirmed': true,
                 });
-            await refreshOrder();
-          }),
-        if (!specialist &&
-            state == 'handover' &&
-            agreed != null &&
-            current['disputeOpen'] == false)
-          action('Подтвердить приёмку', () async {
-            await api('$path/acceptances', body: {
-              'jobVersion': version,
-              'estimateId': agreed['id'],
-              'estimateVersion': agreed['version'],
-              'acceptedAmount': agreed['total'],
-              'confirmed': true,
-            });
-            await refreshOrder();
-          }),
-        if (specialist && state == 'accepted' && payout == null)
-          action('Запросить выплату', () async {
-            payout = await api('/payout-requests',
-                body: {'jobId': current['id'], 'jobVersion': version});
-          }),
-        if (payout != null)
-          action('Обновить статус выплаты', () async {
-            payout = await api('/payout-requests/${payout!['id']}');
-          }),
+                await refreshOrder();
+              }),
+              action('Отклонить предложение', () async {
+                await api('/staging/disputes/${dispute!['id']}/decline-partial',
+                    body: {'version': dispute!['version']});
+                await refreshOrder();
+              }),
+            ],
+          ],
+        ] else if (page == _OrderPage.payout) ...[
+          sectionHeader('Расчёты', 'Выплата мастеру'),
+          if (payout?['amount']?['amountTiyn'] case final int amount)
+            amountCard('Сумма выплаты', amount),
+          if (specialist && state == 'accepted' && payout == null)
+            action('Запросить выплату', () async {
+              payout = await api('/payout-requests',
+                  body: {'jobId': current['id'], 'jobVersion': version});
+            }),
+          if (payout != null)
+            action('Обновить статус выплаты', () async {
+              payout = await api('/payout-requests/${payout!['id']}');
+            }),
+        ],
       ],
     ];
   }

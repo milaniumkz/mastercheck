@@ -289,6 +289,34 @@ function supportEvidence() {
   });
 }
 
+async function drawSummary(container, id, session) {
+  try {
+    const response = await fetch('/staging/desk-summary', {
+      headers: { authorization: 'Bearer ' + session },
+    });
+    if (!response.ok) throw new Error('Сводка временно недоступна');
+    const payload = await response.json();
+    if (!container.isConnected || accessToken !== session || section !== id) return;
+    const entries = id === 'settings'
+      ? [{ label: 'Комиссия в учебных заказах', value: (payload.commissionRateBps / 100).toLocaleString('ru') + '%' }]
+      : payload.metrics;
+    for (const { label, value } of entries) {
+      const card = document.createElement('article');
+      card.className = 'card desk-metric';
+      const description = document.createElement('p');
+      description.className = 'caption';
+      description.textContent = label;
+      const number = document.createElement('strong');
+      number.className = 'metric';
+      number.textContent = value;
+      card.append(description, number);
+      container.append(card);
+    }
+  } catch (error) {
+    if (container.isConnected) container.textContent = error.message;
+  }
+}
+
 function operations(id = desk[identity]) {
   if (!accessToken) return;
   section = id;
@@ -296,6 +324,10 @@ function operations(id = desk[identity]) {
   const [, label, title] = views.find(([key]) => key === id);
   host.append(heading(label, title));
   drawNavigation();
+  const summary = document.createElement('div');
+  summary.className = 'desk-summary';
+  host.append(summary);
+  void drawSummary(summary, id, accessToken);
   if (id === 'settings') {
     const panel = document.createElement('section');
     panel.className = 'card';
@@ -303,7 +335,7 @@ function operations(id = desk[identity]) {
     title.textContent = 'Подключения';
     const text = document.createElement('p');
     text.className = 'sub';
-    text.textContent = 'Комиссия, WhatsApp и Web Push доступны в кабинете с подключённым провайдером.';
+    text.textContent = 'Ставка показана из настроек учебного контура. Изменение тарифа и реальные каналы здесь недоступны.';
     panel.append(title, text);
     host.append(panel);
     return;

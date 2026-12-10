@@ -58,3 +58,5 @@ select,input:not([type=checkbox]),textarea{border-color:var(--line);background:v
   .operations-grid,.provider-grid{grid-template-columns:1fr}
   .toolbar{padding:10px 14px}
 }
+.desk-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:0 0 14px}
+.desk-summary:empty{display:none}.desk-metric .caption{margin:0}.desk-metric .metric{color:var(--forest);line-height:1.25}

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { first } from './db.mjs';
 import { money, requireCondition as check, version } from './support.mjs';
 
+export const defaultCommissionBps = 1200;
+
 export async function job(db, id, lock = true) {
   const row = await first(db, 'SELECT * FROM jobs WHERE id = $1' + (lock ? ' FOR UPDATE' : ''), [id]);
   check(row, 404, 'Job not found');
@@ -73,7 +75,7 @@ export async function assign(db, actor, body, id) {
 
 function estimateView(estimate) {
   return {
-    id: estimate.id, jobId: estimate.job_id, version: estimate.version,
+    id: estimate.id, jobId: estimate.job_id, version: estimate.version, works: estimate.works,
     total: money(estimate.total_tiyn), commissionRateBps: estimate.rate_bps,
     commission: money(estimate.commission_tiyn),
     masterNet: money(BigInt(estimate.total_tiyn) - BigInt(estimate.commission_tiyn)),
@@ -97,7 +99,7 @@ export async function estimate(db, actor, body, id) {
   check(total >= 2n && total <= BigInt(Number.MAX_SAFE_INTEGER), 400, 'Invalid estimate total');
   check(body.works.every((work) => work.title.trim() && work.acceptanceCriteria.trim()), 400, 'Work and acceptance criteria required');
   const prior = await currentEstimate(db, id);
-  const commissionBps = 1200;
+  const commissionBps = defaultCommissionBps;
   const commission = (total * BigInt(commissionBps) + 5000n) / 10000n;
   const entry = await first(db, 'INSERT INTO estimates VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [
     randomUUID(), id, (prior?.version ?? 0) + 1, JSON.stringify(body.works), total, commissionBps, commission,
