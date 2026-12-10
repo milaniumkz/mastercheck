@@ -312,9 +312,14 @@ class _StagingHomeState extends State<StagingHome> {
             challenge = result['challengeId'] as String;
             visibleOtp = result['screenCode'] as String?;
             enteredPhone.clear();
+            commandKeys.clear();
           })
         else ...[
-          if (visibleOtp != null) SelectableText('Код на экране: $visibleOtp'),
+          if (visibleOtp != null)
+            Semantics(
+              liveRegion: true,
+              child: Text('Код на экране: $visibleOtp'),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: TextField(

@@ -38,7 +38,7 @@ def login_mobile(page, base, specialist=False, screen_phone=None):
         button(page, "Учебная учётная запись Заказчик")
         page.get_by_role("menuitem", name="Мастер", exact=True).click()
     if screen_phone:
-        type_flutter(page, "Мобильный номер +7XXXXXXXXXX", screen_phone)
+        type_flutter(page, re.compile(r"^Мобильный номер"), screen_phone)
     button(page, "Получить учебный код")
     if screen_phone:
         (code,) = details(page, r"Код на экране: (\d{6})")
