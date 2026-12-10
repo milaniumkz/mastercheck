@@ -96,6 +96,25 @@ bind('providerVerifyOtp', Post, '/auth/provider/otp/verify', object({
 bind('providerSession', Get, '/auth/provider/session', null, (_db, actor) => ({
   role: actor.phone === adminPhone && actor.operator_role === 'moderator' ? 'moderator' : 'customer',
 }));
+bind('providerRegisterPush', Post, '/auth/provider/push/devices', object({
+  token: { type: 'string', minLength: 20, maxLength: 4096 },
+  platform: { type: 'string', enum: ['web', 'android', 'ios'] },
+}), async (db, actor, { token, platform }) => {
+  check(platform === 'web'
+    ? actor.phone === adminPhone && actor.operator_role === 'moderator'
+    : !actor.operator_role || actor.phone === adminPhone && actor.operator_role === 'moderator',
+  403, 'Эта роль не может подключить уведомления на платформе');
+  await db.query(`
+    INSERT INTO push_devices (token, session_hash, platform) VALUES ($1, $2, $3)
+    ON CONFLICT (token) DO UPDATE SET session_hash = EXCLUDED.session_hash,
+      platform = EXCLUDED.platform, updated_at = now()
+  `, [token, actor.session_hash, platform]);
+  return { status: 'registered' };
+});
+bind('providerLogout', Post, '/auth/provider/session/logout', null, async (db, actor) => {
+  await db.query('DELETE FROM sessions WHERE token_hash = $1', [actor.session_hash]);
+  return { status: 'signed_out' };
+});
 bind('providerConnectionCheck', Get, '/auth/provider/whatsapp/check', null, async (_db, actor) => {
   check(actor.phone === adminPhone && actor.operator_role === 'moderator', 403, 'Проверка доступна администратору');
   if (!process.env.MASTERCHECK_META_WABA_ID) return { status: 'missing_account_id' };
@@ -204,7 +223,7 @@ export async function createApp({ serveFrontends = false } = {}) {
   }
   if (serveFrontends) {
     if (isProviderAuth) {
-      const files = new Set(['/provider-auth.html', '/provider-auth.mjs', '/style.css']);
+      const files = new Set(['/provider-auth.html', '/provider-auth.mjs', '/firebase-push.mjs', '/firebase-messaging-sw.js', '/firebase-web-config.json', '/style.css']);
       app.use('/console', (request, response, next) => {
         if (files.has(request.path)) next();
         else response.sendStatus(404);

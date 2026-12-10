@@ -1,0 +1,13 @@
+{
+  "firebaseConfig": {
+    "projectId": "milanium-mastercheck",
+    "appId": "1:874577942625:web:0bc4fc647393418127f220",
+    "storageBucket": "milanium-mastercheck.firebasestorage.app",
+    "apiKey": "AIzaSyB_3SqXMByX6dO1Vd4qSxOvx5ZzkWFt2f4",
+    "authDomain": "milanium-mastercheck.firebaseapp.com",
+    "messagingSenderId": "874577942625",
+    "projectNumber": "874577942625",
+    "version": "2"
+  },
+  "vapidPublicKey": "BNRFUgqHfIrGZWk6wnTXE-vF9xIDash7qHFkyiyVLAyMKROVjERhuB_VGg6YFR0lD__ovkslbmIjXfzaYfLAbSg"
+}

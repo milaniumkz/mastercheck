@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -21,9 +25,17 @@ class _ProviderLoginState extends State<ProviderLogin> {
   String? _message;
   bool _busy = false;
   bool _confirmed = false;
+  String? _accessToken;
+  StreamSubscription<String>? _pushRefresh;
+  StreamSubscription<RemoteMessage>? _pushForeground;
+  StreamSubscription<RemoteMessage>? _pushOpen;
+  final Set<String> _seenPushIds = {};
 
   @override
   void dispose() {
+    _pushRefresh?.cancel();
+    _pushForeground?.cancel();
+    _pushOpen?.cancel();
     _phone.dispose();
     _code.dispose();
     _client.close();
@@ -97,6 +109,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
       }
       if (!mounted) return;
       if (verify) {
+        _accessToken = data['accessToken'] as String;
         _confirmed = true;
         _code.clear();
         _message = 'Номер подтверждён';
@@ -109,6 +122,119 @@ class _ProviderLoginState extends State<ProviderLogin> {
       _message = error.message;
     } catch (_) {
       _message = 'Не удалось связаться с сервером. Попробуйте ещё раз.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _registerPush(String token, String sessionToken) async {
+    if (_accessToken != sessionToken) return;
+    final response = await _client
+        .post(
+          _endpoint('push/devices'),
+          headers: {
+            'content-type': 'application/json',
+            'authorization': 'Bearer $sessionToken',
+          },
+          body: jsonEncode({
+            'token': token,
+            'platform':
+                defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode >= 300) {
+      throw StateError('Сервер не подключил уведомления');
+    }
+  }
+
+  void _showPush(RemoteMessage message) {
+    final id = message.data['eventId'];
+    if (!mounted ||
+        _accessToken == null ||
+        id is! String ||
+        !_seenPushIds.add(id)) return;
+    if (_seenPushIds.length > 64) _seenPushIds.remove(_seenPushIds.first);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('В МастерЧеке есть обновление')),
+    );
+  }
+
+  Future<void> _enablePush() async {
+    final sessionToken = _accessToken;
+    if (sessionToken == null) return;
+    setState(() => _busy = true);
+    try {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      final messaging = FirebaseMessaging.instance;
+      final settings = await messaging.requestPermission();
+      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+          settings.authorizationStatus != AuthorizationStatus.provisional) {
+        throw StateError('Разрешение на уведомления не предоставлено');
+      }
+      if (defaultTargetPlatform == TargetPlatform.iOS &&
+          await messaging.getAPNSToken() == null) {
+        throw StateError(
+            'Устройство ещё не получило токен APNs. Повторите через несколько секунд.');
+      }
+      final token = await messaging.getToken();
+      if (token == null)
+        throw StateError('Устройство не получило токен уведомлений');
+      await _registerPush(token, sessionToken);
+      _pushRefresh ??= messaging.onTokenRefresh.listen((token) async {
+        try {
+          await _registerPush(token, sessionToken);
+        } catch (_) {
+          if (mounted)
+            setState(() => _message = 'Обновите подключение уведомлений');
+        }
+      });
+      _pushForeground ??= FirebaseMessaging.onMessage.listen(_showPush);
+      _pushOpen ??= FirebaseMessaging.onMessageOpenedApp.listen(_showPush);
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) _showPush(initial);
+      if (mounted) setState(() => _message = 'Уведомления подключены');
+    } catch (error) {
+      if (mounted)
+        setState(() => _message =
+            error is StateError ? error.message : 'Уведомления недоступны');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _logout() async {
+    setState(() => _busy = true);
+    try {
+      final response =
+          await _client.post(_endpoint('session/logout'), headers: {
+        'authorization': 'Bearer $_accessToken',
+      }).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 401 && response.statusCode >= 300) {
+        throw StateError('Не удалось завершить сеанс');
+      }
+      _accessToken = null;
+      await _pushRefresh?.cancel();
+      await _pushForeground?.cancel();
+      await _pushOpen?.cancel();
+      _pushRefresh = null;
+      _pushForeground = null;
+      _pushOpen = null;
+      _seenPushIds.clear();
+      if (!kIsWeb && Firebase.apps.isNotEmpty) {
+        await FirebaseMessaging.instance
+            .deleteToken()
+            .catchError((Object _) {});
+      }
+      if (mounted)
+        setState(() {
+          _confirmed = false;
+          _challenge = null;
+          _phone.clear();
+          _message = null;
+        });
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Не удалось завершить сеанс');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -160,6 +286,17 @@ class _ProviderLoginState extends State<ProviderLogin> {
                           }),
                   child: const Text('Запросить новый код или изменить номер'),
                 ),
+            ],
+            if (_confirmed) ...[
+              if (!kIsWeb &&
+                  (defaultTargetPlatform == TargetPlatform.android ||
+                      defaultTargetPlatform == TargetPlatform.iOS))
+                FilledButton(
+                    onPressed: _busy ? null : _enablePush,
+                    child: const Text('Включить уведомления')),
+              TextButton(
+                  onPressed: _busy ? null : _logout,
+                  child: const Text('Выйти')),
             ],
             if (_message != null)
               Semantics(liveRegion: true, child: Text(_message!)),

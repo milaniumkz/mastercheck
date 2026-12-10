@@ -29,6 +29,7 @@ export async function authenticate(db, request) {
     WHERE token_hash = $1 AND expires_at > now()
   `, [digest(match[1])]);
   requireCondition(actor, 401, 'Session expired');
+  Object.defineProperty(actor, 'session_hash', { value: digest(match[1]) });
   return actor;
 }
 

@@ -68,6 +68,8 @@ submit(verifyForm, async ({ code }) => {
   moderatorToken = credentials.accessToken;
   checkButton.hidden = false;
   incidentButton.hidden = false;
+  document.querySelector("#enable-push").hidden = false;
+  document.querySelector("#logout").hidden = false;
   status.textContent = 'Номер сотрудника подтверждён';
 });
 
@@ -107,5 +109,44 @@ incidentButton.addEventListener('click', async () => {
     incidentStatus.textContent = error.message;
   } finally {
     incidentButton.disabled = false;
+  }
+});
+
+const pushButton = document.querySelector('#enable-push');
+const logoutButton = document.querySelector('#logout');
+const pushStatus = document.querySelector('#push-status');
+let pushModule;
+pushButton.addEventListener('click', async () => {
+  pushButton.disabled = true;
+  try {
+    if (!globalThis.Notification || await Notification.requestPermission() !== 'granted') {
+      pushStatus.textContent = 'Разрешение на уведомления не предоставлено';
+      return;
+    }
+    pushModule ??= await import('./firebase-push.mjs');
+    const enabled = await pushModule.enablePush((token) => request('push/devices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + moderatorToken },
+      body: JSON.stringify({ token, platform: 'web' }),
+    }));
+    pushStatus.textContent = enabled ? 'Уведомления подключены' : 'Разрешение на уведомления не предоставлено';
+  } catch (error) {
+    pushStatus.textContent = error.message;
+  } finally {
+    pushButton.disabled = false;
+  }
+});
+logoutButton.addEventListener('click', async () => {
+  logoutButton.disabled = true;
+  try {
+    await request('session/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + moderatorToken },
+    });
+    await pushModule?.detachPush().catch(() => {});
+    location.reload();
+  } catch (error) {
+    pushStatus.textContent = error.message;
+    logoutButton.disabled = false;
   }
 });

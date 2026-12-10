@@ -131,8 +131,33 @@ test('provider login sends codes only through the approved transport and rejects
   assert.equal(pendingIncidents.incidents[0].failures, 2);
   assert.equal(pendingIncidents.incidents[0].resolvedAt, null);
   await pool.query("UPDATE whatsapp_delivery_incidents SET last_failed_at = now() - interval '1 second'");
-  await request(path, 201, { method: 'POST', body: { ...requestBody, phone: '+77000000014' } });
+  const visitorChallenge = await request(path, 201, { method: 'POST', body: { ...requestBody, phone: '+77000000014' } });
   const settledIncidents = await request(incidentPath, 200, { accessToken: verified.accessToken });
   assert.ok(settledIncidents.incidents[0].resolvedAt);
+
+  const worker = await direct(base + '/console/firebase-messaging-sw.js');
+  assert.equal(worker.status, 200);
+  assert.match(worker.headers.get('content-type'), /javascript/);
+  assert.match(await worker.text(), /addEventListener/);
+  const visitor = await request(verifyPath, 200, { method: 'POST', body: {
+    challengeId: visitorChallenge.challengeId, code: sent.at(-1).code,
+  } });
+  const pushPath = '/auth/provider/push/devices';
+  const device = { token: 'synthetic-firebase-token-example', platform: 'web' };
+  await request(pushPath, 401, { method: 'POST', body: device });
+  await request(pushPath, 403, { method: 'POST', body: device, accessToken: visitor.accessToken });
+  await request(pushPath, 201, { method: 'POST', body: device, accessToken: verified.accessToken });
+  await request(pushPath, 201, { method: 'POST', body: device, accessToken: verified.accessToken });
+  const { rows: [staff] } = await pool.query("SELECT id FROM accounts WHERE phone = '+77000000010'");
+  const { validatePushForAccount } = await import('../src/push.mjs');
+  const deliveries = [];
+  const simulate = async (token, eventId) => deliveries.push({ token, eventId });
+  const event = { accountId: staff.id, eventId: 'synthetic-001', role: 'moderator', platform: 'web' };
+  assert.equal(await validatePushForAccount(pool, simulate, { ...event, role: null }), 0);
+  assert.equal(await validatePushForAccount(pool, simulate, event), 1);
+  assert.deepEqual(deliveries, [{ token: device.token, eventId: event.eventId }]);
+  await request('/auth/provider/session/logout', 201, { method: 'POST', accessToken: verified.accessToken });
+  assert.equal(await validatePushForAccount(pool, simulate, event), 0);
+  await request('/auth/provider/session', 401, { accessToken: verified.accessToken });
 
 });
