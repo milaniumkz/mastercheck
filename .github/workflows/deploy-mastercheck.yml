@@ -1,0 +1,74 @@
+name: Deploy MasterCheck
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mastercheck-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: mastercheck-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/staging-first-slice
+          persist-credentials: false
+      - name: Check SSH access
+        env:
+          SSHPASS: ${{ secrets.MASTERCHECK_SSH_PASSWORD }}
+          SERVER_HOST_KEY: ${{ secrets.MASTERCHECK_SSH_HOST_KEY }}
+          PROVIDER_ENV: ${{ secrets.MASTERCHECK_PROVIDER_ENV }}
+          ACME_EMAIL: ${{ vars.MASTERCHECK_ACME_EMAIL }}
+        run: |
+          test -n "$SSHPASS" && test -n "$SERVER_HOST_KEY" && test -n "$PROVIDER_ENV" && test -n "$ACME_EMAIL" || {
+            echo 'Configure the MasterCheck environment secrets and ACME email first.'
+            exit 1
+          }
+          if ! command -v sshpass >/dev/null; then sudo apt-get install -y sshpass; fi
+          umask 077
+          printf '%s\n' "$SERVER_HOST_KEY" > "$RUNNER_TEMP/mastercheck-known-hosts"
+          ssh-keygen -F 89.126.192.185 -f "$RUNNER_TEMP/mastercheck-known-hosts" >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/mastercheck-known-hosts" -o ConnectTimeout=10 -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 root@89.126.192.185 'test "$(id -u)" -eq 0'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+      - name: Build Flutter Web
+        working-directory: apps/mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build web --release --no-pub --no-web-resources-cdn --base-href=/mobile/ --output=build/provider-auth-web --dart-define=MASTERCHECK_FRONT_MODE=provider-auth
+      - name: Deploy isolated containers and HTTPS virtual hosts
+        env:
+          SSHPASS: ${{ secrets.MASTERCHECK_SSH_PASSWORD }}
+          PROVIDER_ENV: ${{ secrets.MASTERCHECK_PROVIDER_ENV }}
+          ACME_EMAIL: ${{ vars.MASTERCHECK_ACME_EMAIL }}
+        run: |
+          umask 077
+          private_dir=$(mktemp -d)
+          trap 'rm -rf "$private_dir"' EXIT
+          printf '%s\n' "$PROVIDER_ENV" > "$private_dir/provider.env"
+          printf '%s\n' "$ACME_EMAIL" > "$private_dir/acme-email"
+          git rev-parse HEAD > "$private_dir/revision"
+          tar -czf - apps/staging-api/package.json apps/staging-api/package-lock.json apps/staging-api/src apps/staging-api/migrations apps/mobile/build/provider-auth-web contracts console deploy -C "$private_dir" provider.env acme-email revision |
+            sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/mastercheck-known-hosts" -o ConnectTimeout=10 -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 root@89.126.192.185 '
+              set -eu
+              umask 077
+              dir=$(mktemp -d)
+              trap "rm -rf -- \"$dir\"" EXIT
+              tar -xzf - -C "$dir"
+              bash "$dir/deploy/production/deploy.sh" "$dir"
+            '
+      - name: Verify both public HTTPS entry points
+        run: |
+          web=https://mastercxhek.89.126.192.185.sslip.io
+          admin=https://mastercheck-admin.89.126.192.185.sslip.io
+          curl -fsS --retry 3 "$web/mobile/" -o /dev/null
+          curl -fsS --retry 3 "$web/catalog/services" -o /dev/null
+          curl -fsS --retry 3 "$admin/console/provider-auth.html" -o /dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$web/console/provider-auth.html")" = 404
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$admin/mobile/")" = 404
