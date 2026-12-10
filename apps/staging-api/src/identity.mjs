@@ -1,5 +1,5 @@
 import { findService } from './catalog.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { first, transaction } from './db.mjs';
 import { digest, requireCondition as check, role, token, version } from './support.mjs';
 
@@ -13,17 +13,38 @@ const demoPeople = new Map([
   ['+70000000007', 'support'],
 ]);
 
+const screenOtpSecret = process.env.MASTERCHECK_STAGE === 'synthetic' &&
+  /^[0-9a-f]{64}$/.test(process.env.MASTERCHECK_SCREEN_OTP_SECRET ?? '')
+  ? Buffer.from(process.env.MASTERCHECK_SCREEN_OTP_SECRET, 'hex')
+  : null;
+
+function screenDigest(purpose, value) {
+  return createHmac('sha256', screenOtpSecret).update(purpose + ':' + value).digest();
+}
+
+function screenCode(challengeId) {
+  return String(screenDigest('otp', challengeId).readUInt32BE() % 1_000_000).padStart(6, '0');
+}
+
 export function challenge({ phone }, key) {
-  check(demoPeople.has(phone), 403, 'Use a synthetic staging account');
+  const screen = !demoPeople.has(phone);
+  check(!screen || screenOtpSecret && /^\+7[67]\d{9}$/.test(phone), 403, 'Use a synthetic staging account');
+  const accountKey = screen ? 'screen:' + screenDigest('account', phone).toString('hex') : phone;
   check(typeof key === 'string' && /^[\x21-\x7e]{12,128}$/.test(key), 400, 'Idempotency-Key required');
   return transaction(async (db) => {
     const id = await first(db, `
       INSERT INTO otp_challenges (id, phone, expires_at, command_key)
       VALUES ($1, $2, now() + interval '5 minutes', $3)
       ON CONFLICT (phone, command_key) DO NOTHING RETURNING id, expires_at
-    `, [randomUUID(), phone, key]);
-    const row = id ?? await first(db, 'SELECT id, expires_at FROM otp_challenges WHERE phone = $1 AND command_key = $2', [phone, key]);
-    return { challengeId: row.id, retryAfterSeconds: 0, expiresAt: row.expires_at.toISOString() };
+    `, [randomUUID(), accountKey, key]);
+    const row = id ?? await first(db, 'SELECT id, expires_at FROM otp_challenges WHERE phone = $1 AND command_key = $2', [accountKey, key]);
+    check(Date.parse(row.expires_at) > Date.now(), 409, 'Request a new code');
+    return {
+      challengeId: row.id,
+      retryAfterSeconds: 0,
+      expiresAt: row.expires_at.toISOString(),
+      ...(screen && { screenCode: screenCode(row.id) }),
+    };
   });
 }
 
@@ -32,10 +53,13 @@ export async function verify({ challengeId, code }) {
     const pending = await first(db, 'SELECT *, expires_at > now() AS valid FROM otp_challenges WHERE id = $1 FOR UPDATE', [challengeId]);
     if (!pending?.valid || pending.used || pending.attempts >= 5) return null;
     await db.query('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = $1', [challengeId]);
-    if (code !== '246810') return null;
+    const screen = pending.phone.startsWith('screen:');
+    if (screen && !screenOtpSecret) return null;
+    const expected = screen ? screenCode(challengeId) : '246810';
+    if (!timingSafeEqual(Buffer.from(code), Buffer.from(expected))) return null;
     await db.query('UPDATE otp_challenges SET used = true WHERE id = $1', [challengeId]);
     await db.query('INSERT INTO accounts VALUES ($1, $2, $3) ON CONFLICT (phone) DO NOTHING', [
-      randomUUID(), pending.phone, demoPeople.get(pending.phone),
+      randomUUID(), pending.phone, demoPeople.get(pending.phone) ?? null,
     ]);
     const account = await first(db, 'SELECT id FROM accounts WHERE phone = $1', [pending.phone]);
     const accessToken = token();

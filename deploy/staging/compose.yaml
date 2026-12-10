@@ -24,6 +24,7 @@ services:
         condition: service_healthy
     environment:
       MASTERCHECK_STAGE: synthetic
+      MASTERCHECK_SCREEN_OTP_SECRET: "${MASTERCHECK_SCREEN_OTP_SECRET:-}"
       MASTERCHECK_API_BIND: 0.0.0.0
       MASTERCHECK_API_PORT: 8790
       DATABASE_URL: "postgresql://mastercheck:${MASTERCHECK_DB_PASSWORD}@postgres:5432/mastercheck"

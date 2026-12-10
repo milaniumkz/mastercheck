@@ -30,16 +30,22 @@ def type_flutter(page, label, value):
     expect(focused_input).to_have_value(value)
 
 
-def login_mobile(page, base, specialist=False):
+def login_mobile(page, base, specialist=False, screen_phone=None):
     page.bring_to_front()
     assert page.goto(base + "/mobile/").ok
     page.get_by_role("button", name="Enable accessibility").dispatch_event("click", timeout=30_000)
     if specialist:
         button(page, "Учебная учётная запись Заказчик")
         page.get_by_role("menuitem", name="Мастер", exact=True).click()
+    if screen_phone:
+        type_flutter(page, "Мобильный номер +7XXXXXXXXXX", screen_phone)
     button(page, "Получить учебный код")
-    assert "246810" not in page.locator("body").aria_snapshot()
-    type_flutter(page, "Одноразовый код", "246810")
+    if screen_phone:
+        (code,) = details(page, r"Код на экране: (\d{6})")
+    else:
+        assert "246810" not in page.locator("body").aria_snapshot()
+        code = "246810"
+    type_flutter(page, "Одноразовый код", code)
     button(page, "Войти")
     expect(page.get_by_role("button", name="Выйти", exact=True)).to_be_attached()
 
@@ -126,7 +132,7 @@ def photo_fixture():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
 
 
-def scenario(browser, base):
+def scenario(browser, base, screen_phone=None):
     context = browser.new_context(viewport={"width": 540, "height": 1500})
     errors = []
     context.set_default_timeout(8000)
@@ -163,7 +169,7 @@ def scenario(browser, base):
     id_text = moderator.get_by_text(re.compile(r"^ID мастера:")).text_content()
     approval = {"specialistId": id_text.split(": ", 1)[1]}
 
-    login_mobile(customer, base)
+    login_mobile(customer, base, screen_phone=screen_phone)
     login_staff(sender, base, "04")
     login_staff(reviewer, base, "05")
     job_id, _ = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"])
@@ -263,7 +269,7 @@ def scenario(browser, base):
     button(specialist, "Обновить статус выплаты")
     details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · confirmed")
     for partial in [False, True]:
-        login_mobile(customer, base)
+        login_mobile(customer, base, screen_phone=screen_phone)
         login_mobile(specialist, base, specialist=True)
         returned_job, original_payment = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"])
         details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
@@ -323,7 +329,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="http://127.0.0.1:8790")
     parser.add_argument("--chromium", default="/usr/bin/chromium")
+    parser.add_argument("--screen-phone", help="Synthetic test number used in protected screen-code mode")
     args = parser.parse_args()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium)
-        scenario(browser, args.base)
+        scenario(browser, args.base, screen_phone=args.screen_phone)

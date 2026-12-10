@@ -20,6 +20,9 @@ class StagingHome extends StatefulWidget {
 class _StagingHomeState extends State<StagingHome> {
   final client = http.Client();
   final code = TextEditingController();
+  final enteredPhone = TextEditingController();
+  static const screenOtp = bool.fromEnvironment('MASTERCHECK_SCREEN_OTP');
+  String? visibleOtp;
   final specialistId = TextEditingController();
   final jobId = TextEditingController();
   final commandKeys = <String, String>{};
@@ -52,6 +55,7 @@ class _StagingHomeState extends State<StagingHome> {
   void dispose() {
     client.close();
     code.dispose();
+    enteredPhone.dispose();
     specialistId.dispose();
     jobId.dispose();
     disputeReason.dispose();
@@ -275,21 +279,42 @@ class _StagingHomeState extends State<StagingHome> {
                     phone = value!;
                     challenge = null;
                     code.clear();
+                    visibleOtp = null;
                     commandKeys.clear();
                   }),
         ),
+        if (screenOtp && phone == '+70000000001' && challenge == null)
+          TextField(
+            controller: enteredPhone,
+            enabled: !busy,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Мобильный номер',
+              hintText: '+7XXXXXXXXXX',
+            ),
+          ),
         if (challenge == null)
           action('Получить учебный код', () async {
+            final raw = enteredPhone.text.replaceAll(RegExp(r'[\s()-]'), '');
+            final input = raw.startsWith('8') ? '+7${raw.substring(1)}' : raw;
+            final custom =
+                screenOtp && phone == '+70000000001' && input.isNotEmpty;
+            if (custom && !RegExp(r'^\+7[67]\d{9}$').hasMatch(input)) {
+              throw StateError('Введите номер в формате +7XXXXXXXXXX');
+            }
             final result = await api('/auth/otp/challenges', body: {
-              'phone': phone,
+              'phone': custom ? input : phone,
               'channel': 'whatsapp',
               'locale': 'ru',
               'consentVersion': 'stage-1',
             });
             code.clear();
             challenge = result['challengeId'] as String;
+            visibleOtp = result['screenCode'] as String?;
+            enteredPhone.clear();
           })
         else ...[
+          if (visibleOtp != null) SelectableText('Код на экране: $visibleOtp'),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: TextField(
@@ -304,10 +329,24 @@ class _StagingHomeState extends State<StagingHome> {
             final result = await api('/auth/otp/verify',
                 body: {'challengeId': challenge, 'code': code.text.trim()});
             accessToken = result['accessToken'] as String;
+            visibleOtp = null;
+            code.clear();
             await loadServices();
             specialist = phone.endsWith('02');
             if (specialist) await refreshApplication();
           }),
+          if (screenOtp)
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                        challenge = null;
+                        visibleOtp = null;
+                        code.clear();
+                        commandKeys.clear();
+                      }),
+              child: const Text('Изменить номер или запросить новый код'),
+            ),
         ],
       ];
 
@@ -737,6 +776,8 @@ class _StagingHomeState extends State<StagingHome> {
                             scope.clear();
                             portfolioDescription.clear();
                             code.clear();
+                            enteredPhone.clear();
+                            visibleOtp = null;
                             jobId.clear();
                             specialistId.clear();
                             commandKeys.clear();
