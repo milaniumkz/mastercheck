@@ -17,6 +17,12 @@ jobs:
         with:
           ref: codex/staging-first-slice
           persist-credentials: false
+      - name: Check server port from GitHub
+        run: |
+          timeout 10 bash -c 'true </dev/tcp/89.126.192.185/22' || {
+            echo '::error::The GitHub runner cannot connect to 89.126.192.185 on TCP port 22.'
+            exit 1
+          }
       - name: Check SSH access
         env:
           SSHPASS: ${{ secrets.MASTERCHECK_SSH_PASSWORD }}
@@ -24,10 +30,15 @@ jobs:
           PROVIDER_ENV: ${{ secrets.MASTERCHECK_PROVIDER_ENV }}
           ACME_EMAIL: ${{ vars.MASTERCHECK_ACME_EMAIL }}
         run: |
-          test -n "$SSHPASS" && test -n "$SERVER_HOST_KEY" && test -n "$PROVIDER_ENV" && test -n "$ACME_EMAIL" || {
-            echo 'Configure the MasterCheck environment secrets and ACME email first.'
+          missing=()
+          [[ -n "$SSHPASS" ]] || missing+=(MASTERCHECK_SSH_PASSWORD)
+          [[ -n "$SERVER_HOST_KEY" ]] || missing+=(MASTERCHECK_SSH_HOST_KEY)
+          [[ -n "$PROVIDER_ENV" ]] || missing+=(MASTERCHECK_PROVIDER_ENV)
+          [[ -n "$ACME_EMAIL" ]] || missing+=(MASTERCHECK_ACME_EMAIL)
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing settings for mastercheck-production: ${missing[*]}"
             exit 1
-          }
+          fi
           if ! command -v sshpass >/dev/null; then sudo apt-get install -y sshpass; fi
           umask 077
           printf '%s\n' "$SERVER_HOST_KEY" > "$RUNNER_TEMP/mastercheck-known-hosts"
