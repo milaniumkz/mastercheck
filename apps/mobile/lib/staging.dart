@@ -31,6 +31,7 @@ enum _OrderPage {
 }
 
 class _StagingHomeState extends State<StagingHome> {
+  bool _showOrderScreen = false;
   _OrderPage _orderPage = _OrderPage.order;
   final client = http.Client();
   final code = TextEditingController();
@@ -462,6 +463,7 @@ class _StagingHomeState extends State<StagingHome> {
       ];
 
   Future<void> switchRole() async {
+    _showOrderScreen = false;
     if (!specialist) await refreshApplication();
     specialist = !specialist;
     order = null;
@@ -587,7 +589,7 @@ class _StagingHomeState extends State<StagingHome> {
         ]),
       );
 
-  List<Widget> jobControls() {
+  List<Widget> jobControls({bool focused = false}) {
     final current = order;
     final agreed = estimate;
     final partial = dispute?['partialProposal'] as Json?;
@@ -617,51 +619,63 @@ class _StagingHomeState extends State<StagingHome> {
     ];
     final page = available.contains(_orderPage) ? _orderPage : _OrderPage.order;
     return [
-      if (current == null || page == _OrderPage.order && state == 'draft')
-        sectionHeader(
-            'Заказы', specialist ? 'Мои рабочие заказы' : 'Мои заказы'),
-      if (!specialist && (current == null || state == 'draft'))
-        action('Выбрать услугу для заявки',
-            () => selectService(forApplication: false)),
-      if (!specialist && selectedJob != null && current == null) ...[
-        sectionHeader('Новая заявка', 'Расскажите о задаче'),
-        details('Выбранная услуга: ${selectedJob!.name}'),
-        field(scope, 'Описание заявки'),
-        action('Создать учебную заявку', () async {
-          // One key per explicit creation intent. An uncertain response retains the key.
-          const path = '/jobs';
-          final created = await api(path, body: {
-            'cityId': 'pavlodar',
-            'categoryId': selectedJob!.id,
-            'addressId': 'synthetic-address',
-            'summary': selectedJob!.name,
-            'scope': scope.text.trim().isEmpty
-                ? selectedJob!.name
-                : scope.text.trim(),
-          });
-          commandKeys.removeWhere((key, _) => key.startsWith('POST $path '));
-          jobId.text = created['id'] as String;
+      if (!focused) ...[
+        if (current == null || page == _OrderPage.order && state == 'draft')
+          sectionHeader(
+              'Заказы', specialist ? 'Мои рабочие заказы' : 'Мои заказы'),
+        if (!specialist && (current == null || state == 'draft'))
+          action('Выбрать услугу для заявки',
+              () => selectService(forApplication: false)),
+        if (!specialist && selectedJob != null && current == null) ...[
+          sectionHeader('Новая заявка', 'Расскажите о задаче'),
+          details('Выбранная услуга: ${selectedJob!.name}'),
+          field(scope, 'Описание заявки'),
+          action('Создать учебную заявку', () async {
+            // One key per explicit creation intent. An uncertain response retains the key.
+            const path = '/jobs';
+            final created = await api(path, body: {
+              'cityId': 'pavlodar',
+              'categoryId': selectedJob!.id,
+              'addressId': 'synthetic-address',
+              'summary': selectedJob!.name,
+              'scope': scope.text.trim().isEmpty
+                  ? selectedJob!.name
+                  : scope.text.trim(),
+            });
+            commandKeys.removeWhere((key, _) => key.startsWith('POST $path '));
+            jobId.text = created['id'] as String;
+            await refreshOrder();
+          }),
+        ],
+        field(jobId, 'ID заявки'),
+        action('Открыть заявку', () async {
+          _orderPage = _OrderPage.order;
           await refreshOrder();
         }),
+        if (current != null && !specialist)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                      order = null;
+                      jobId.clear();
+                      selectedJob = null;
+                      _orderPage = _OrderPage.order;
+                    }),
+            child: const Text('Новая заявка'),
+          ),
+        if (current != null && state != 'draft')
+          OutlinedButton.icon(
+            onPressed:
+                busy ? null : () => setState(() => _showOrderScreen = true),
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('К деталям заказа'),
+          ),
       ],
-      field(jobId, 'ID заявки'),
-      action('Открыть заявку', () async {
-        _orderPage = _OrderPage.order;
-        await refreshOrder();
-      }),
-      if (current != null && !specialist)
-        TextButton(
-          onPressed: busy
-              ? null
-              : () => setState(() {
-                    order = null;
-                    jobId.clear();
-                    selectedJob = null;
-                    _orderPage = _OrderPage.order;
-                  }),
-          child: const Text('Новая заявка'),
-        ),
       if (current != null) ...[
+        if (focused)
+          Text(serviceName(current['categoryId']),
+              style: Theme.of(context).textTheme.titleLarge),
         if (available.length > 1)
           Wrap(spacing: 6, runSpacing: 4, children: [
             for (final item in available)
@@ -672,16 +686,18 @@ class _StagingHomeState extends State<StagingHome> {
                     busy ? null : (_) => setState(() => _orderPage = item),
               ),
           ]),
-        details('Заявка: ${current['id']} · $state'),
-        details('Услуга: ${serviceName(current['categoryId'])}'),
-        if (agreed != null)
-          details(
-              'Смета: ${agreed['total']['amountTiyn']} тиын · версия ${agreed['version']}'),
-        if (payment != null)
-          details('Счёт: ${payment!['id']} · ${payment!['status']}'),
-        if (payout != null)
-          details(
-              'Выплата: ${payout!['id']} · версия ${payout!['version']} · ${payout!['status']}'),
+        if (!focused) ...[
+          details('Заявка: ${current['id']} · $state'),
+          details('Услуга: ${serviceName(current['categoryId'])}'),
+          if (agreed != null)
+            details(
+                'Смета: ${agreed['total']['amountTiyn']} тиын · версия ${agreed['version']}'),
+          if (payment != null)
+            details('Счёт: ${payment!['id']} · ${payment!['status']}'),
+          if (payout != null)
+            details(
+                'Выплата: ${payout!['id']} · версия ${payout!['version']} · ${payout!['status']}'),
+        ],
         if (page == _OrderPage.order) ...[
           sectionHeader(
               'Заказ',
@@ -1025,71 +1041,114 @@ class _StagingHomeState extends State<StagingHome> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Row(children: [
-            MasterCheckMark(),
-            SizedBox(width: 9),
-            Text('МастерЧек'),
-          ]),
-          actions: [
-            if (accessToken != null)
-              TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                            accessToken = null;
-                            challenge = null;
-                            application = null;
-                            order = null;
-                            estimate = null;
-                            payment = null;
-                            payout = null;
-                            inspection = null;
-                            lastInspectionRefund = null;
-                            inspectionQuote = null;
-                            dispute = null;
-                            disputePhotos = [];
-                            error = null;
-                            selectedWork = null;
-                            selectedJob = null;
-                            scope.clear();
-                            portfolioDescription.clear();
-                            code.clear();
-                            enteredPhone.clear();
-                            visibleOtp = null;
-                            jobId.clear();
-                            specialistId.clear();
-                            commandKeys.clear();
-                          }),
-                  child: const Text('Выйти')),
-          ],
-        ),
-        body: Center(
-            child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              const Text(
-                  'Синтетические данные · учебный код · без реальных платежей'),
-              if (error != null)
-                Semantics(liveRegion: true, child: Text(error!)),
-              if (accessToken == null) ...[
-                sectionHeader('Вход в МастерЧек',
-                    challenge == null ? 'Ваш номер телефона' : 'Введите код'),
-                ...signIn(),
-              ] else ...[
-                action(
-                    specialist ? 'Режим клиента' : 'Режим мастера', switchRole),
-                if (specialist) ...applicationControls(),
-                const Divider(),
-                ...jobControls(),
-              ],
+  Widget build(BuildContext context) {
+    if (_showOrderScreen && accessToken != null && order != null) {
+      void closeOrder() => setState(() => _showOrderScreen = false);
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !busy) closeOrder();
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              onPressed: busy ? null : closeOrder,
+              icon: const Icon(Icons.arrow_back),
+              tooltip: 'Назад к заказам',
+            ),
+            title: const Text('Детали заказа'),
+            actions: [
+              IconButton(
+                onPressed: busy ? null : () => perform(refreshOrder),
+                icon: const Icon(Icons.refresh),
+                tooltip: 'Обновить заказ',
+              ),
             ],
           ),
-        )),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (error != null)
+                      Semantics(liveRegion: true, child: Text(error!)),
+                    ...jobControls(focused: true),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(children: [
+          MasterCheckMark(),
+          SizedBox(width: 9),
+          Text('МастерЧек'),
+        ]),
+        actions: [
+          if (accessToken != null)
+            TextButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                          accessToken = null;
+                          challenge = null;
+                          application = null;
+                          order = null;
+                          estimate = null;
+                          payment = null;
+                          payout = null;
+                          inspection = null;
+                          lastInspectionRefund = null;
+                          inspectionQuote = null;
+                          dispute = null;
+                          disputePhotos = [];
+                          error = null;
+                          selectedWork = null;
+                          selectedJob = null;
+                          scope.clear();
+                          portfolioDescription.clear();
+                          code.clear();
+                          enteredPhone.clear();
+                          visibleOtp = null;
+                          jobId.clear();
+                          specialistId.clear();
+                          commandKeys.clear();
+                        }),
+                child: const Text('Выйти')),
+        ],
+      ),
+      body: Center(
+          child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text(
+                'Синтетические данные · учебный код · без реальных платежей'),
+            if (error != null) Semantics(liveRegion: true, child: Text(error!)),
+            if (accessToken == null) ...[
+              sectionHeader('Вход в МастерЧек',
+                  challenge == null ? 'Ваш номер телефона' : 'Введите код'),
+              ...signIn(),
+            ] else ...[
+              action(
+                  specialist ? 'Режим клиента' : 'Режим мастера', switchRole),
+              if (specialist) ...applicationControls(),
+              const Divider(),
+              ...jobControls(),
+            ],
+          ],
+        ),
+      )),
+    );
+  }
 }
 
 class _OrderChat extends StatefulWidget {

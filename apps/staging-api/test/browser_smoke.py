@@ -135,8 +135,13 @@ def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens
     capture(specialist, screens, "27-masterestimate")
     button(specialist, "Согласовать смету")
     button(customer, "Открыть заявку")
+    button(customer, "К деталям заказа")
+    details(customer, r"Смета на работы")
+    assert textbox(customer, "ID заявки").count() == 0
     capture(customer, screens, "05-estimate", "Смета на работы")
     button(customer, "Согласовать смету")
+    details(customer, r"Оплата заказа")
+    button(customer, "Назад к заказам")
     button(customer, "Выставить учебный счёт")
     (payment_id,) = details(customer, r"Счёт: ([a-f0-9-]+) · pending")
     capture(customer, screens, "06-payment", "Оплата заказа")
