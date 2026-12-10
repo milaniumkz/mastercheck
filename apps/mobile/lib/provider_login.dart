@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'service_picker.dart';
+
 class ProviderLogin extends StatefulWidget {
   const ProviderLogin({super.key});
 
@@ -26,6 +28,66 @@ class _ProviderLoginState extends State<ProviderLogin> {
   bool _busy = false;
   bool _confirmed = false;
   String? _accessToken;
+  bool? _loginAvailable;
+  Future<List<Service>>? _services;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAvailability();
+  }
+
+  Future<void> _checkAvailability() async {
+    try {
+      final response = await _client
+          .get(_endpoint('session').resolve('/availability'))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return;
+      final availability = jsonDecode(response.body) as Map<String, dynamic>;
+      if (mounted)
+        setState(() => _loginAvailable = availability['login'] == true);
+    } catch (_) {
+      // The login form can still report its own connection error.
+    }
+  }
+
+  Future<List<Service>> _loadServices() async {
+    final response = await _client
+        .get(_endpoint('session').resolve('/catalog/services'))
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200)
+      throw StateError('Каталог временно недоступен');
+    final payload =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return [
+      for (final group in payload['groups'] as List)
+        for (final service in group['services'] as List)
+          (
+            id: service['id'] as String,
+            name: service['name'] as String,
+            group: group['name'] as String,
+            searchTerms: group['searchTerms'] as String
+          ),
+    ];
+  }
+
+  Future<void> _openCatalog() async {
+    setState(() => _busy = true);
+    try {
+      final services = await (_services ??= _loadServices());
+      if (!mounted) return;
+      final selected = await showServicePicker(context, services);
+      if (selected != null && mounted) {
+        setState(() => _message = '${selected.name} · ${selected.group}');
+      }
+    } catch (_) {
+      _services = null;
+      if (mounted) setState(() => _message = 'Каталог временно недоступен');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   StreamSubscription<String>? _pushRefresh;
   StreamSubscription<RemoteMessage>? _pushForeground;
   StreamSubscription<RemoteMessage>? _pushOpen;
@@ -247,7 +309,15 @@ class _ProviderLoginState extends State<ProviderLogin> {
             child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: ListView(padding: const EdgeInsets.all(16), children: [
-            if (!_confirmed) ...[
+            OutlinedButton(
+              onPressed: _busy ? null : _openCatalog,
+              child: const Text('Каталог услуг'),
+            ),
+            const SizedBox(height: 12),
+            if (!_confirmed && _loginAvailable == false)
+              const Text(
+                  'Вход через WhatsApp пока недоступен. Каталог открыт.'),
+            if (!_confirmed && _loginAvailable != false) ...[
               TextField(
                 controller: _phone,
                 enabled: !_busy && _challenge == null,

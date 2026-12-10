@@ -51,6 +51,18 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           flutter build web --release --no-pub --no-web-resources-cdn --base-href=/mobile/ --output=build/provider-auth-web --dart-define=MASTERCHECK_FRONT_MODE=provider-auth
+      - name: Install Firebase credential outside the release
+        env:
+          SSHPASS: ${{ secrets.MASTERCHECK_SSH_PASSWORD }}
+          FIREBASE_ADC: ${{ secrets.MASTERCHECK_FCM_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [[ -z "$FIREBASE_ADC" ]]; then
+            echo 'No Firebase credential supplied. A server-local credential, if present, is preserved.'
+            exit 0
+          fi
+          installer=$(cat deploy/production/install-firebase-adc.sh)
+          printf '%s' "$FIREBASE_ADC" |
+            sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/mastercheck-known-hosts" -o ConnectTimeout=10 -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 root@89.126.192.185 "bash -c $(printf '%q' "$installer")"
       - name: Deploy isolated containers and HTTPS virtual hosts
         env:
           SSHPASS: ${{ secrets.MASTERCHECK_SSH_PASSWORD }}
@@ -77,5 +89,7 @@ jobs:
           curl -fsS --retry 3 "$web/mobile/" -o /dev/null
           curl -fsS --retry 3 "$web/catalog/services" -o /dev/null
           curl -fsS --retry 3 "$admin/console/provider-auth.html" -o /dev/null
+          curl -fsSI --retry 3 "$admin/console/firebase-messaging-sw.js" | grep -iE '^content-type:.*javascript'
+          curl -fsS --retry 3 "$admin/availability" | jq -e '.login == true or .login == false' >/dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$web/console/provider-auth.html")" = 404
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$admin/mobile/")" = 404

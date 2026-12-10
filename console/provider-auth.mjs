@@ -150,3 +150,11 @@ logoutButton.addEventListener('click', async () => {
     logoutButton.disabled = false;
   }
 });
+
+fetch('/availability').then(async (response) => {
+  if (!response.ok) return;
+  if ((await response.json()).login === false) {
+    sendForm.hidden = true;
+    status.textContent = 'Вход в кабинет будет доступен после подключения WhatsApp.';
+  }
+}).catch(() => {});

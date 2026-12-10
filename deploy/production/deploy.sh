@@ -82,9 +82,12 @@ if [[ ! -e $provider_env ]]; then
 fi
 export MASTERCHECK_HOST_PORT=18790
 cd "$release"
-docker compose -p mastercheck-prod --env-file "$provider_env" \
-  -f deploy/staging/compose.yaml -f deploy/staging/compose.provider-auth.yaml \
-  up -d --build --wait
+compose=(docker compose -p mastercheck-prod --env-file "$provider_env"
+  -f deploy/staging/compose.yaml -f deploy/staging/compose.provider-auth.yaml)
+if [[ -f /etc/mastercheck/firebase-service-account.json ]]; then
+  compose+=(-f deploy/production/compose.firebase.yaml)
+fi
+"${compose[@]}" up -d --build --wait
 curl --noproxy '*' -fsS http://127.0.0.1:18790/health >/dev/null
 
 challenge_dir=/var/www/mastercheck-acme/.well-known/acme-challenge

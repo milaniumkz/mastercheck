@@ -65,6 +65,8 @@ class ApiController {
 }
 
 Controller()(ApiController);
+Object.defineProperty(ApiController.prototype, 'availability', { value: () => ({ login: providerEnabled }) });
+Get('/availability')(ApiController.prototype, 'availability', Object.getOwnPropertyDescriptor(ApiController.prototype, 'availability'));
 Get('/health')(ApiController.prototype, 'health', Object.getOwnPropertyDescriptor(ApiController.prototype, 'health'));
 
 function bind(name, method, path, schema, handler, { idempotent = false, status, publicRoute = false } = {}) {
