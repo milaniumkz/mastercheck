@@ -17,10 +17,12 @@ class MasterApplicationPage extends StatefulWidget {
     super.key,
     required this.draft,
     required this.loadServices,
+    this.onChanged,
   });
 
   final MasterApplicationDraft draft;
   final Future<List<Service>> Function() loadServices;
+  final VoidCallback? onChanged;
 
   @override
   State<MasterApplicationPage> createState() => _MasterApplicationPageState();
@@ -50,6 +52,7 @@ class _MasterApplicationPageState extends State<MasterApplicationPage> {
       final chosen = await showServicePicker(context, services);
       if (chosen != null && mounted) {
         setState(() => draft.services[chosen.id] = chosen);
+        widget.onChanged?.call();
       }
     } catch (_) {
       if (mounted) setState(() => _error = 'Не удалось загрузить каталог.');
@@ -61,6 +64,7 @@ class _MasterApplicationPageState extends State<MasterApplicationPage> {
   void _step(int next) => setState(() {
         draft.step = next;
         _error = null;
+        widget.onChanged?.call();
       });
 
   void _next() {
@@ -87,7 +91,10 @@ class _MasterApplicationPageState extends State<MasterApplicationPage> {
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
         initialValue: value,
-        onChanged: onChanged,
+        onChanged: (value) {
+          onChanged(value);
+          widget.onChanged?.call();
+        },
         maxLines: maxLines,
         maxLength: maxLength,
         decoration: InputDecoration(labelText: label, alignLabelWithHint: true),
@@ -118,8 +125,10 @@ class _MasterApplicationPageState extends State<MasterApplicationPage> {
                 value: true,
                 title: Text(service.name),
                 subtitle: Text(service.group),
-                onChanged: (_) =>
-                    setState(() => draft.services.remove(service.id)),
+                onChanged: (_) => setState(() {
+                  draft.services.remove(service.id);
+                  widget.onChanged?.call();
+                }),
               ),
             const SizedBox(height: 12),
             _field('Своя работа (необязательно)', draft.workName,

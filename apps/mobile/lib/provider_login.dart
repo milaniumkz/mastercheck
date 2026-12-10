@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 
 import 'master_application.dart';
 import 'service_picker.dart';
+import 'trial_session.dart';
 
 class ProviderLogin extends StatefulWidget {
   const ProviderLogin({super.key});
@@ -39,6 +40,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
   MasterApplicationDraft _masterDraft = MasterApplicationDraft();
   bool _masterMode = false;
   String _maskedPhone = '';
+  int? _trialExpiresAt;
   Future<List<Service>>? _services;
 
   @override
@@ -58,6 +60,11 @@ class _ProviderLoginState extends State<ProviderLogin> {
         setState(() {
           _loginAvailable = availability['login'] == true;
           _trial = availability['trial'] == true;
+          if (_trial) {
+            _restoreWorkspace();
+          } else {
+            writeTrialSession(null);
+          }
         });
       }
     } catch (_) {
@@ -198,6 +205,12 @@ class _ProviderLoginState extends State<ProviderLogin> {
         _phone.clear();
         _screenCode = null;
         _message = null;
+        if (_trial) {
+          _trialExpiresAt = DateTime.now()
+              .add(const Duration(hours: 1))
+              .millisecondsSinceEpoch;
+          _saveWorkspace();
+        }
       } else {
         _challenge = data['challengeId'] as String;
         _code.clear();
@@ -337,7 +350,86 @@ class _ProviderLoginState extends State<ProviderLogin> {
     }
   }
 
+  Map<String, String> _serviceSnapshot(Service service) => {
+        'id': service.id,
+        'name': service.name,
+        'group': service.group,
+        'searchTerms': service.searchTerms,
+      };
+
+  Service _readService(Map<String, dynamic> value) => (
+        id: value['id'] as String,
+        name: value['name'] as String,
+        group: value['group'] as String,
+        searchTerms: value['searchTerms'] as String,
+      );
+
+  void _saveWorkspace() {
+    if (!_trial || !_confirmed || _trialExpiresAt == null) return;
+    writeTrialSession(jsonEncode({
+      'until': _trialExpiresAt,
+      'section': _section,
+      'name': _profileName.text,
+      'phone': _maskedPhone,
+      'masterMode': _masterMode,
+      'drafts': _drafts.values.map(_serviceSnapshot).toList(),
+      'master': {
+        'step': _masterDraft.step,
+        'city': _masterDraft.city,
+        'services': _masterDraft.services.values.map(_serviceSnapshot).toList(),
+        'workName': _masterDraft.workName,
+        'portfolioTitle': _masterDraft.portfolioTitle,
+        'portfolioDescription': _masterDraft.portfolioDescription,
+        'reviewed': _masterDraft.reviewed,
+      },
+    }));
+  }
+
+  void _restoreWorkspace() {
+    final raw = readTrialSession();
+    if (raw == null) return;
+    try {
+      final saved = jsonDecode(raw) as Map<String, dynamic>;
+      final expires = saved['until'] as int;
+      if (expires <= DateTime.now().millisecondsSinceEpoch) {
+        writeTrialSession(null);
+        return;
+      }
+      final master = saved['master'] as Map<String, dynamic>;
+      _trialExpiresAt = expires;
+      _section = (saved['section'] as int).clamp(0, 2);
+      _profileName.text = saved['name'] as String;
+      _maskedPhone = saved['phone'] as String;
+      _masterMode = saved['masterMode'] as bool;
+      _drafts.addEntries(
+        (saved['drafts'] as List)
+            .cast<Map<String, dynamic>>()
+            .map(_readService)
+            .map((service) => MapEntry(service.id, service)),
+      );
+      _masterDraft
+        ..step = (master['step'] as int).clamp(0, 4)
+        ..city = master['city'] as String
+        ..workName = master['workName'] as String
+        ..portfolioTitle = master['portfolioTitle'] as String
+        ..portfolioDescription = master['portfolioDescription'] as String
+        ..reviewed = master['reviewed'] as bool;
+      _masterDraft.services.addEntries(
+        (master['services'] as List)
+            .cast<Map<String, dynamic>>()
+            .map(_readService)
+            .map((service) => MapEntry(service.id, service)),
+      );
+      _confirmed = true;
+    } catch (_) {
+      _section = 0;
+      _clearWorkspace();
+    }
+  }
+
   void _clearWorkspace() {
+    writeTrialSession(null);
+    _trialExpiresAt = null;
     _drafts.clear();
     _profileName.clear();
     _masterDraft = MasterApplicationDraft();
@@ -349,6 +441,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => MasterApplicationPage(
         draft: _masterDraft,
+        onChanged: _saveWorkspace,
         loadServices: () => _services ??= _loadServices(),
       ),
     ));
@@ -368,6 +461,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
                 children: [
                   TextField(
                     controller: _profileName,
+                    onChanged: (_) => _saveWorkspace(),
                     maxLength: 80,
                     textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(labelText: 'Имя'),
@@ -418,8 +512,10 @@ class _ProviderLoginState extends State<ProviderLogin> {
               icon: Icon(Icons.handyman_outlined)),
         ],
         selected: {_masterMode},
-        onSelectionChanged: (options) =>
-            setState(() => _masterMode = options.single),
+        onSelectionChanged: (options) => setState(() {
+          _masterMode = options.single;
+          _saveWorkspace();
+        }),
       ),
       const SizedBox(height: 12),
       if (_masterMode)
@@ -440,7 +536,10 @@ class _ProviderLoginState extends State<ProviderLogin> {
             leading: const Icon(Icons.receipt_long_outlined),
             title: const Text('Мои заказы'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => setState(() => _section = 1),
+            onTap: () => setState(() {
+              _section = 1;
+              _saveWorkspace();
+            }),
           ),
         ),
       if (!_trial &&
@@ -649,6 +748,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
                                     _drafts[service.id] = service;
                                     _section = 1;
                                     _search = '';
+                                    _saveWorkspace();
                                   }),
                                 )
                               : null,
@@ -672,6 +772,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
         onDestinationSelected: (index) => setState(() {
           _section = index;
           _search = '';
+          _saveWorkspace();
         }),
         destinations: const [
           NavigationDestination(
@@ -710,8 +811,10 @@ class _ProviderLoginState extends State<ProviderLogin> {
                           trailing: IconButton(
                             tooltip: 'Убрать черновик: ${draft.name}',
                             icon: const Icon(Icons.remove_circle_outline),
-                            onPressed: () =>
-                                setState(() => _drafts.remove(draft.id)),
+                            onPressed: () => setState(() {
+                              _drafts.remove(draft.id);
+                              _saveWorkspace();
+                            }),
                           ),
                         ),
                       ),
