@@ -80,7 +80,7 @@ if [[ ! -e $provider_env ]]; then
     printf 'MASTERCHECK_DB_PASSWORD=%s\nMASTERCHECK_AUTH_ENABLED=false\n' "$(openssl rand -hex 32)" > "$provider_env"
   )
 fi
-export MASTERCHECK_HOST_PORT=18790
+export MASTERCHECK_HOST_PORT=18790 MASTERCHECK_PUBLIC_TRIAL=true
 cd "$release"
 compose=(docker compose -p mastercheck-prod --env-file "$provider_env"
   -f deploy/staging/compose.yaml -f deploy/staging/compose.provider-auth.yaml)

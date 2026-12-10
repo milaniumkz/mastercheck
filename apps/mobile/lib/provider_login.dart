@@ -29,6 +29,10 @@ class _ProviderLoginState extends State<ProviderLogin> {
   bool _confirmed = false;
   String? _accessToken;
   bool? _loginAvailable;
+  bool _trial = false;
+  String? _screenCode;
+  Service? _trialService;
+  Service? _trialDraft;
   Future<List<Service>>? _services;
 
   @override
@@ -44,8 +48,12 @@ class _ProviderLoginState extends State<ProviderLogin> {
           .timeout(const Duration(seconds: 8));
       if (response.statusCode != 200) return;
       final availability = jsonDecode(response.body) as Map<String, dynamic>;
-      if (mounted)
-        setState(() => _loginAvailable = availability['login'] == true);
+      if (mounted) {
+        setState(() {
+          _loginAvailable = availability['login'] == true;
+          _trial = availability['trial'] == true;
+        });
+      }
     } catch (_) {
       // The login form can still report its own connection error.
     }
@@ -78,7 +86,10 @@ class _ProviderLoginState extends State<ProviderLogin> {
       if (!mounted) return;
       final selected = await showServicePicker(context, services);
       if (selected != null && mounted) {
-        setState(() => _message = '${selected.name} · ${selected.group}');
+        setState(() {
+          if (_trial && _confirmed) _trialService = selected;
+          _message = '${selected.name} · ${selected.group}';
+        });
       }
     } catch (_) {
       _services = null;
@@ -137,7 +148,10 @@ class _ProviderLoginState extends State<ProviderLogin> {
           .join();
       final response = await _client
           .post(
-            _endpoint(verify ? 'otp/verify' : 'otp/challenges'),
+            _trial
+                ? _endpoint('session')
+                    .resolve('/trial/otp/${verify ? 'verify' : 'challenges'}')
+                : _endpoint(verify ? 'otp/verify' : 'otp/challenges'),
             headers: {
               'content-type': 'application/json',
               'idempotency-key': key
@@ -160,7 +174,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
       if (response.statusCode >= 400) {
         throw StateError(data['message'] as String? ?? 'Запрос не выполнен');
       }
-      if (verify) {
+      if (verify && !_trial) {
         final token = data['accessToken'] as String;
         final session = await _client.get(_endpoint('session'), headers: {
           'authorization': 'Bearer $token',
@@ -171,14 +185,17 @@ class _ProviderLoginState extends State<ProviderLogin> {
       }
       if (!mounted) return;
       if (verify) {
-        _accessToken = data['accessToken'] as String;
+        _accessToken = data['accessToken'] as String?;
         _confirmed = true;
         _code.clear();
-        _message = 'Номер подтверждён';
+        _phone.clear();
+        _screenCode = null;
+        _message = _trial ? 'Пробный вход выполнен' : 'Номер подтверждён';
       } else {
         _challenge = data['challengeId'] as String;
         _code.clear();
-        _message = 'Код отправлен в WhatsApp';
+        _screenCode = data['screenCode'] as String?;
+        _message = _trial ? null : 'Код отправлен в WhatsApp';
       }
     } on StateError catch (error) {
       _message = error.message;
@@ -266,6 +283,17 @@ class _ProviderLoginState extends State<ProviderLogin> {
   }
 
   Future<void> _logout() async {
+    if (_trial) {
+      setState(() {
+        _confirmed = false;
+        _challenge = null;
+        _screenCode = null;
+        _trialService = null;
+        _trialDraft = null;
+        _message = null;
+      });
+      return;
+    }
     setState(() => _busy = true);
     try {
       final response =
@@ -304,7 +332,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('МастерЧек')),
+        appBar: AppBar(title: const Text('МастерЧек Pro')),
         body: Center(
             child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
@@ -314,10 +342,13 @@ class _ProviderLoginState extends State<ProviderLogin> {
               child: const Text('Каталог услуг'),
             ),
             const SizedBox(height: 12),
-            if (!_confirmed && _loginAvailable == false)
+            if (!_confirmed && _loginAvailable == false && !_trial)
               const Text(
                   'Вход через WhatsApp пока недоступен. Каталог открыт.'),
-            if (!_confirmed && _loginAvailable != false) ...[
+            if (_trial)
+              const Text(
+                  'Пробный режим. Код появится на экране. Заявка останется в этом браузере до выхода.'),
+            if (!_confirmed && (_loginAvailable == true || _trial)) ...[
               TextField(
                 controller: _phone,
                 enabled: !_busy && _challenge == null,
@@ -326,6 +357,10 @@ class _ProviderLoginState extends State<ProviderLogin> {
                     labelText: 'Мобильный номер', hintText: '+7XXXXXXXXXX'),
               ),
               const SizedBox(height: 8),
+              if (_screenCode != null)
+                Semantics(
+                    liveRegion: true,
+                    child: Text('Код на экране: $_screenCode')),
               if (_challenge != null)
                 TextField(
                   controller: _code,
@@ -337,13 +372,16 @@ class _ProviderLoginState extends State<ProviderLogin> {
                   ],
                   autofillHints: const [AutofillHints.oneTimeCode],
                   decoration:
-                      const InputDecoration(labelText: 'Код из WhatsApp'),
+                      const InputDecoration(labelText: 'Одноразовый код'),
                 ),
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: _busy ? null : () => _run(_challenge != null),
-                child: Text(
-                    _challenge == null ? 'Получить код в WhatsApp' : 'Войти'),
+                child: Text(_challenge == null
+                    ? (_trial
+                        ? 'Получить код на экране'
+                        : 'Получить код в WhatsApp')
+                    : 'Войти'),
               ),
               if (_challenge != null)
                 TextButton(
@@ -351,6 +389,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
                       ? null
                       : () => setState(() {
                             _challenge = null;
+                            _screenCode = null;
                             _message = null;
                             _code.clear();
                           }),
@@ -358,7 +397,18 @@ class _ProviderLoginState extends State<ProviderLogin> {
                 ),
             ],
             if (_confirmed) ...[
-              if (!kIsWeb &&
+              if (_trial && _trialService != null)
+                FilledButton(
+                  onPressed: () => setState(() {
+                    _trialDraft = _trialService;
+                    _message = null;
+                  }),
+                  child: const Text('Создать пробную заявку'),
+                ),
+              if (_trialDraft != null)
+                Text('Черновик заявки: ${_trialDraft!.name}'),
+              if (!_trial &&
+                  !kIsWeb &&
                   (defaultTargetPlatform == TargetPlatform.android ||
                       defaultTargetPlatform == TargetPlatform.iOS))
                 FilledButton(

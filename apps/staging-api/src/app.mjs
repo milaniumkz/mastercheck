@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { randomInt, randomUUID } from 'node:crypto';
 import { Controller, Get, HttpCode, Module, Patch, Post, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import Ajv from 'ajv';
@@ -33,6 +34,7 @@ const bankReference = { type: 'string', pattern: '^DEMO-[A-Z0-9-]{4,32}$' };
 
 const isProviderAuth = profile === 'provider-auth';
 const providerEnabled = isProviderAuth && process.env.MASTERCHECK_AUTH_ENABLED !== 'false';
+const trialEnabled = isProviderAuth && !providerEnabled && process.env.MASTERCHECK_PUBLIC_TRIAL === 'true';
 const adminPhone = process.env.MASTERCHECK_ADMIN_PHONE;
 const realAuth = providerEnabled ? providerAuth({
   send: whatsappSender(process.env),
@@ -41,7 +43,32 @@ const realAuth = providerEnabled ? providerAuth({
   dailyLimit: Number(process.env.MASTERCHECK_OTP_DAILY_LIMIT ?? 1000),
 }) : null;
 
+// A trial challenge never creates an account, stores a phone, or issues a bearer token.
+const trialChallenges = new Map();
 class ApiController {
+  trialStart(request) {
+    check(/^\+7[67]\d{9}$/.test(request.body?.phone ?? ''), 400, 'Введите номер в формате +7XXXXXXXXXX');
+    const now = Date.now();
+    for (const [id, challenge] of trialChallenges) {
+      if (challenge.expires <= now) trialChallenges.delete(id);
+    }
+    check(trialChallenges.size < 500, 429, 'Попробуйте запросить код через несколько минут');
+    const challengeId = randomUUID();
+    const screenCode = String(randomInt(1_000_000)).padStart(6, '0');
+    trialChallenges.set(challengeId, { screenCode, expires: now + 300_000, attempts: 0 });
+    return { challengeId, screenCode };
+  }
+
+  trialVerify(request) {
+    const { challengeId, code } = request.body ?? {};
+    const challenge = trialChallenges.get(challengeId);
+    check(challenge && challenge.expires > Date.now() && challenge.attempts < 5, 401, 'Запросите новый код');
+    challenge.attempts += 1;
+    check(code === challenge.screenCode, 401, 'Неверный код');
+    trialChallenges.delete(challengeId);
+    return { trial: true };
+  }
+
   async health() {
     await pool.query('SELECT 1 FROM payouts LIMIT 1');
     return { status: 'ready', stage: profile };
@@ -65,12 +92,12 @@ class ApiController {
 }
 
 Controller()(ApiController);
-Object.defineProperty(ApiController.prototype, 'availability', { value: () => ({ login: providerEnabled }) });
+Object.defineProperty(ApiController.prototype, 'availability', { value: () => ({ login: providerEnabled, trial: trialEnabled }) });
 Get('/availability')(ApiController.prototype, 'availability', Object.getOwnPropertyDescriptor(ApiController.prototype, 'availability'));
 Get('/health')(ApiController.prototype, 'health', Object.getOwnPropertyDescriptor(ApiController.prototype, 'health'));
 
 function bind(name, method, path, schema, handler, { idempotent = false, status, publicRoute = false } = {}) {
-  if (isProviderAuth && !name.startsWith('provider') && name !== 'catalog') return;
+  if (isProviderAuth && !name.startsWith('provider') && !name.startsWith('trial') && name !== 'catalog') return;
   if (!providerEnabled && name.startsWith('provider')) return;
   const validate = schema && ajv.compile(typeof schema === 'string' ? ref(schema) : schema);
   Object.defineProperty(ApiController.prototype, name, {
@@ -88,6 +115,11 @@ function bind(name, method, path, schema, handler, { idempotent = false, status,
   method(path)(ApiController.prototype, name, descriptor);
   Req()(ApiController.prototype, name, 0);
   if (status) HttpCode(status)(ApiController.prototype, name, descriptor);
+}
+
+if (trialEnabled) {
+  bind('trialStart', Post, '/trial/otp/challenges', null, ApiController.prototype.trialStart, { publicRoute: true });
+  bind('trialVerify', Post, '/trial/otp/verify', null, ApiController.prototype.trialVerify, { publicRoute: true });
 }
 
 const command = { idempotent: true };
@@ -216,6 +248,12 @@ Module({ controllers: [ApiController] })(ApiModule);
 
 export async function createApp({ serveFrontends = false } = {}) {
   const app = await NestFactory.create(ApiModule, { logger: ['error'], abortOnError: false });
+  if (trialEnabled) {
+    app.use('/trial/otp', (_request, response, next) => {
+      response.setHeader('Cache-Control', 'no-store');
+      next();
+    });
+  }
   if (!isProviderAuth) {
     app.useBodyParser('json', {
       limit: '1400kb',
