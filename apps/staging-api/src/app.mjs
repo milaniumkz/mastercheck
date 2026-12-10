@@ -32,8 +32,9 @@ const syntheticBankId = { type: 'string', pattern: '^DEMO-[A-Z0-9-]{4,60}$' };
 const bankReference = { type: 'string', pattern: '^DEMO-[A-Z0-9-]{4,32}$' };
 
 const isProviderAuth = profile === 'provider-auth';
+const providerEnabled = isProviderAuth && process.env.MASTERCHECK_AUTH_ENABLED !== 'false';
 const adminPhone = process.env.MASTERCHECK_ADMIN_PHONE;
-const realAuth = isProviderAuth ? providerAuth({
+const realAuth = providerEnabled ? providerAuth({
   send: whatsappSender(process.env),
   secret: process.env.MASTERCHECK_OTP_SECRET,
   adminPhone,
@@ -68,7 +69,7 @@ Get('/health')(ApiController.prototype, 'health', Object.getOwnPropertyDescripto
 
 function bind(name, method, path, schema, handler, { idempotent = false, status, publicRoute = false } = {}) {
   if (isProviderAuth && !name.startsWith('provider') && name !== 'catalog') return;
-  if (!isProviderAuth && name.startsWith('provider')) return;
+  if (!providerEnabled && name.startsWith('provider')) return;
   const validate = schema && ajv.compile(typeof schema === 'string' ? ref(schema) : schema);
   Object.defineProperty(ApiController.prototype, name, {
     value(request) {

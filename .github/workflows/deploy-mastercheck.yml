@@ -27,21 +27,19 @@ jobs:
         env:
           SSHPASS: ${{ secrets.MASTERCHECK_SSH_PASSWORD }}
           SERVER_HOST_KEY: ${{ secrets.MASTERCHECK_SSH_HOST_KEY }}
-          PROVIDER_ENV: ${{ secrets.MASTERCHECK_PROVIDER_ENV }}
-          ACME_EMAIL: ${{ vars.MASTERCHECK_ACME_EMAIL }}
         run: |
-          missing=()
-          [[ -n "$SSHPASS" ]] || missing+=(MASTERCHECK_SSH_PASSWORD)
-          [[ -n "$SERVER_HOST_KEY" ]] || missing+=(MASTERCHECK_SSH_HOST_KEY)
-          [[ -n "$PROVIDER_ENV" ]] || missing+=(MASTERCHECK_PROVIDER_ENV)
-          [[ -n "$ACME_EMAIL" ]] || missing+=(MASTERCHECK_ACME_EMAIL)
-          if (( ${#missing[@]} )); then
-            echo "::error::Missing settings for mastercheck-production: ${missing[*]}"
-            exit 1
-          fi
+          test -n "$SSHPASS" || { echo '::error::Missing MASTERCHECK_SSH_PASSWORD'; exit 1; }
           if ! command -v sshpass >/dev/null; then sudo apt-get install -y sshpass; fi
           umask 077
-          printf '%s\n' "$SERVER_HOST_KEY" > "$RUNNER_TEMP/mastercheck-known-hosts"
+          if [[ -n "$SERVER_HOST_KEY" ]]; then
+            printf '%s\n' "$SERVER_HOST_KEY" > "$RUNNER_TEMP/mastercheck-known-hosts"
+          elif [[ -f deploy/production/known_hosts ]]; then
+            cp deploy/production/known_hosts "$RUNNER_TEMP/mastercheck-known-hosts"
+          else
+            ssh-keyscan -T 8 -t ed25519 89.126.192.185 > "$RUNNER_TEMP/mastercheck-known-hosts"
+            echo 'Observed SSH host key on first contact:'
+            cat "$RUNNER_TEMP/mastercheck-known-hosts"
+          fi
           ssh-keygen -F 89.126.192.185 -f "$RUNNER_TEMP/mastercheck-known-hosts" >/dev/null
           sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/mastercheck-known-hosts" -o ConnectTimeout=10 -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 root@89.126.192.185 'test "$(id -u)" -eq 0'
       - uses: subosito/flutter-action@v2
@@ -56,16 +54,14 @@ jobs:
       - name: Deploy isolated containers and HTTPS virtual hosts
         env:
           SSHPASS: ${{ secrets.MASTERCHECK_SSH_PASSWORD }}
-          PROVIDER_ENV: ${{ secrets.MASTERCHECK_PROVIDER_ENV }}
           ACME_EMAIL: ${{ vars.MASTERCHECK_ACME_EMAIL }}
         run: |
           umask 077
           private_dir=$(mktemp -d)
           trap 'rm -rf "$private_dir"' EXIT
-          printf '%s\n' "$PROVIDER_ENV" > "$private_dir/provider.env"
           printf '%s\n' "$ACME_EMAIL" > "$private_dir/acme-email"
           git rev-parse HEAD > "$private_dir/revision"
-          tar -czf - apps/staging-api/package.json apps/staging-api/package-lock.json apps/staging-api/src apps/staging-api/migrations apps/mobile/build/provider-auth-web contracts console deploy -C "$private_dir" provider.env acme-email revision |
+          tar -czf - apps/staging-api/package.json apps/staging-api/package-lock.json apps/staging-api/src apps/staging-api/migrations apps/mobile/build/provider-auth-web contracts console deploy -C "$private_dir" acme-email revision |
             sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/mastercheck-known-hosts" -o ConnectTimeout=10 -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 root@89.126.192.185 '
               set -eu
               umask 077

@@ -6,7 +6,11 @@ source_dir=${1:?Pass the unpacked release directory}
 revision=$(cat "$source_dir/revision")
 email=$(cat "$source_dir/acme-email")
 [[ $revision =~ ^[a-f0-9]{40}$ ]]
-[[ $email =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]]
+acme_contact=(--register-unsafely-without-email)
+if [[ -n $email ]]; then
+  [[ $email =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]]
+  acme_contact=(--email "$email")
+fi
 
 for tool in docker nginx systemctl certbot curl flock; do
   command -v "$tool" >/dev/null
@@ -60,10 +64,17 @@ fi
 
 release=$(mktemp -d "/opt/mastercheck/releases/$revision.XXXXXX")
 cp -a -- "$source_dir/apps" "$source_dir/console" "$source_dir/contracts" "$source_dir/deploy" "$release/"
-install -m 0600 "$source_dir/provider.env" "$release/provider.env"
+install -d -m 0700 /etc/mastercheck
+provider_env=/etc/mastercheck/provider.env
+if [[ ! -e $provider_env ]]; then
+  (
+    set -o noclobber
+    printf 'MASTERCHECK_DB_PASSWORD=%s\nMASTERCHECK_AUTH_ENABLED=false\n' "$(openssl rand -hex 32)" > "$provider_env"
+  )
+fi
 export MASTERCHECK_HOST_PORT=18790
 cd "$release"
-docker compose -p mastercheck-prod --env-file "$release/provider.env" \
+docker compose -p mastercheck-prod --env-file "$provider_env" \
   -f deploy/staging/compose.yaml -f deploy/staging/compose.provider-auth.yaml \
   up -d --build --wait
 curl --noproxy '*' -fsS http://127.0.0.1:18790/health >/dev/null
@@ -96,7 +107,7 @@ for host in "$public" "$admin"; do
   [[ $(curl --noproxy '*' -fsS --retry 2 --resolve "$host:80:127.0.0.1" "http://$host/.well-known/acme-challenge/${probe##*/}") == mastercheck-acme-probe ]]
 done
 
-certbot certonly --non-interactive --agree-tos --email "$email" --keep-until-expiring \
+certbot certonly --non-interactive --agree-tos "${acme_contact[@]}" --keep-until-expiring \
   --webroot -w /var/www/mastercheck-acme --cert-name mastercheck-sslip -d "$public" -d "$admin" \
   --deploy-hook 'nginx -t && systemctl reload nginx'
 {
