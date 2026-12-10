@@ -598,6 +598,7 @@ class _StagingHomeState extends State<StagingHome> {
     final stagePath = '/staging$path';
     final version = current?['version'];
     final state = current?['status'];
+    final isHandover = state == 'handover' && !specialist;
     final available = [
       _OrderPage.order,
       if (!specialist &&
@@ -712,7 +713,7 @@ class _StagingHomeState extends State<StagingHome> {
                 'accepted' => 'Работа принята',
                 _ => current['title'] as String? ?? 'Детали заказа',
               }),
-          if (agreed != null)
+          if (agreed != null && !isHandover)
             amountCard(
               payment == null ? 'Сумма заказа' : 'Сумма счёта',
               agreed['total']['amountTiyn'] as int,
@@ -731,6 +732,24 @@ class _StagingHomeState extends State<StagingHome> {
                   subtitle: Text(work['acceptanceCriteria'] as String),
                 ),
             ]),
+          if (isHandover) ...[
+            if (payment?['status'] == 'paid' && agreed != null)
+              _orderFacts('Оплачено через Kaspi', [
+                Text('${formatTiyn(agreed['total']['amountTiyn'] as int)} ₸'),
+              ]),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                  'Приёмка подтверждает результат. Второго списания не будет.'),
+            ),
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => setState(() => _orderPage = _OrderPage.quality),
+              icon: const Icon(Icons.verified_user_outlined),
+              label: const Text('Вызвать отдел качества'),
+            ),
+          ],
           if (state == 'estimate_agreed' && payment != null)
             _orderFacts('Оплата', [
               const Text('Kaspi Pay'),
@@ -745,11 +764,6 @@ class _StagingHomeState extends State<StagingHome> {
                   ? 'Ожидается начало работы'
                   : 'Мастер начал работу'),
             ]),
-          if (state != 'draft')
-            action('Чат заказа', () => openChat(current['id'] as String)),
-          if (!specialist && state != 'draft')
-            action('Профиль мастера',
-                () => openSpecialist(current['id'] as String)),
           if (!specialist && state == 'draft') ...[
             field(specialistId, 'ID одобренного мастера'),
             action('Назначить мастера', () async {
@@ -812,6 +826,29 @@ class _StagingHomeState extends State<StagingHome> {
               });
               await refreshOrder();
             }),
+          if (isHandover)
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => setState(() => _orderPage = _OrderPage.dispute),
+              icon: const Icon(Icons.chat_bubble_outline),
+              label: const Text('Есть замечания'),
+            ),
+          if (state != 'draft')
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => perform(() => openChat(current['id'] as String)),
+              child: const Text('Чат заказа'),
+            ),
+          if (!specialist && state != 'draft')
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () =>
+                      perform(() => openSpecialist(current['id'] as String)),
+              child: const Text('Профиль мастера'),
+            ),
         ] else if (page == _OrderPage.quality) ...[
           sectionHeader('Отдел качества', 'Проверка качества'),
           if (lastInspectionRefund != null)
@@ -900,11 +937,50 @@ class _StagingHomeState extends State<StagingHome> {
             }),
         ] else if (page == _OrderPage.report) ...[
           if (inspection!['report'] case final Map report) ...[
-            sectionHeader('Выезд', 'Отчёт о качестве'),
-            _orderFacts('Заключение проверяющего', [
-              details(
-                  'Отчёт выезда: ${report['result']} · ${report['summary']}'),
-            ]),
+            sectionHeader('Версия ${report['version']}', 'Отчёт о качестве'),
+            if (inspection!['slotId'] case final String slot)
+              Text('Выезд · ${slotLabel(slot)}'),
+            _orderFacts(
+              report['result'] == 'nonconformance_act'
+                  ? 'Нужна корректировка'
+                  : 'Заключение проверяющего',
+              [
+                Text(report['summary'] as String),
+                for (final item
+                    in (report['checklist'] as List? ?? const []).cast<Map>())
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(switch (item['result']) {
+                      'pass' => Icons.check_circle_outline,
+                      'fail' => Icons.error_outline,
+                      _ => Icons.remove_circle_outline,
+                    }),
+                    title: Text(switch (item['result']) {
+                      'pass' => 'Критерий выполнен',
+                      'fail' => 'Есть замечание',
+                      _ => 'Критерий не проверен',
+                    }),
+                    subtitle: item['note'] is String &&
+                            (item['note'] as String).isNotEmpty &&
+                            item['note'] != report['summary']
+                        ? Text(item['note'] as String)
+                        : null,
+                  ),
+              ],
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Отчёт не означает приёмку и не запускает выплату.'),
+            ),
+            if (isHandover)
+              action('Описать замечание',
+                  () async => _orderPage = _OrderPage.dispute),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() => _orderPage = _OrderPage.order),
+              child: Text(isHandover ? 'К приёмке' : 'К заказу'),
+            ),
           ],
         ] else if (page == _OrderPage.dispute) ...[
           if (dispute == null) sectionHeader('Претензия', 'Есть замечания'),

@@ -68,7 +68,11 @@ export async function readInspection(db, actor, id) {
   const refund = await first(db, 'SELECT * FROM inspection_refunds WHERE inspection_id = $1', [row.id]);
   return {
     ...inspectionView(row),
-    ...(report && { report: { ...reportView(report), summary: report.contents.summary } }),
+    ...(report && { report: {
+      ...reportView(report),
+      summary: report.contents.summary,
+      checklist: report.contents.checklist ?? [],
+    } }),
     ...(refund && { refund: inspectionRefundView(refund, row) }),
   };
 }
