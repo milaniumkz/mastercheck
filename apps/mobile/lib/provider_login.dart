@@ -134,7 +134,7 @@ class _ProviderLoginState extends State<ProviderLogin> {
       _message = null;
     });
     try {
-      final phone = _phone.text.replaceAll(RegExp(r'[\s()-]'), '');
+      final phone = '+7${_phone.text}';
       if (!verify && !RegExp(r'^\+7[67]\d{9}$').hasMatch(phone)) {
         throw StateError('Введите номер в формате +7XXXXXXXXXX');
       }
@@ -348,19 +348,39 @@ class _ProviderLoginState extends State<ProviderLogin> {
           controller: _phone,
           enabled: !_busy,
           keyboardType: TextInputType.phone,
-          autofillHints: const [AutofillHints.telephoneNumber],
+          autofillHints: const [AutofillHints.telephoneNumberNational],
+          inputFormatters: [
+            TextInputFormatter.withFunction((oldValue, newValue) {
+              final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+              final hasCountryCode =
+                  newValue.text.trimLeft().startsWith('+7') ||
+                      (digits.length == 11 &&
+                          (digits.startsWith('7') || digits.startsWith('8')));
+              if (!hasCountryCode) return newValue;
+              final national = digits.substring(1);
+              return TextEditingValue(
+                text: national,
+                selection: TextSelection.collapsed(offset: national.length),
+              );
+            }),
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(10),
+          ],
           textInputAction: TextInputAction.go,
           onSubmitted: (_) {
             if (!_busy) _run(false);
           },
           decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.phone_outlined),
+            prefixIcon: Padding(
+              padding: EdgeInsets.only(left: 14, right: 8),
+              child: Center(widthFactor: 1, child: Text('+7')),
+            ),
             labelText: 'Мобильный номер',
-            hintText: '+7 700 000 00 00',
+            hintText: '700 000 00 00',
           ),
         )
       else ...[
-        Text(_phone.text, style: theme.textTheme.bodyLarge),
+        Text('+7 ${_phone.text}', style: theme.textTheme.bodyLarge),
         const SizedBox(height: 16),
         if (_screenCode != null) ...[
           Semantics(
