@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -1550,35 +1551,98 @@ class _OrderChat extends StatefulWidget {
   State<_OrderChat> createState() => _OrderChatState();
 }
 
-class _OrderChatState extends State<_OrderChat> {
+class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
   late List<Json> _messages = widget.initial;
   final _message = TextEditingController();
-  bool _busy = false;
+  final _scroll = ScrollController();
+  Timer? _poll;
+  bool _loading = false;
+  bool _sending = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startPolling();
+    _scrollToLatest();
+  }
+
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (ModalRoute.of(context)?.isCurrent == true) _load();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startPolling();
+      if (ModalRoute.of(context)?.isCurrent == true) _load();
+    } else {
+      _poll?.cancel();
+    }
+  }
+
+  @override
   void dispose() {
+    _poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _scroll.dispose();
     _message.dispose();
     super.dispose();
   }
 
-  Future<void> _update({bool send = false}) async {
+  void _scrollToLatest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Future<void> _load({bool manual = false, bool follow = false}) async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      final messages = (await widget.load()).cast<Json>();
+      if (!mounted) return;
+      final changed = messages.length != _messages.length ||
+          (messages.isNotEmpty && messages.last['id'] != _messages.last['id']);
+      final nearBottom =
+          !_scroll.hasClients || _scroll.position.extentAfter < 80;
+      if (changed || _error == 'Не удалось обновить чат.') {
+        setState(() {
+          _messages = messages;
+          if (_error == 'Не удалось обновить чат.') _error = null;
+        });
+        if (follow || nearBottom) _scrollToLatest();
+      }
+    } catch (_) {
+      if (mounted && manual)
+        setState(() => _error = 'Не удалось обновить чат.');
+    } finally {
+      _loading = false;
+    }
+  }
+
+  Future<void> _send() async {
+    final text = _message.text.trim();
+    if (_sending || text.isEmpty) return;
     setState(() {
-      _busy = true;
+      _sending = true;
       _error = null;
     });
     try {
-      final text = _message.text.trim();
-      if (send && text.isNotEmpty) {
-        await widget.send(text);
-        if (mounted) _message.clear();
-      }
-      final messages = (await widget.load()).cast<Json>();
-      if (mounted) setState(() => _messages = messages);
+      await widget.send(text);
+      if (!mounted) return;
+      _message.clear();
+      await _load(manual: true, follow: true);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Не удалось обновить чат.');
+      if (mounted) setState(() => _error = 'Не удалось отправить сообщение.');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -1586,7 +1650,7 @@ class _OrderChatState extends State<_OrderChat> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Чат заказа'), actions: [
           IconButton(
-              onPressed: _busy ? null : () => _update(),
+              onPressed: () => _load(manual: true),
               icon: const Icon(Icons.refresh),
               tooltip: 'Обновить чат'),
         ]),
@@ -1596,27 +1660,30 @@ class _OrderChatState extends State<_OrderChat> {
           constraints: const BoxConstraints(maxWidth: 520),
           child: Column(children: [
             Expanded(
-                child: ListView(padding: const EdgeInsets.all(16), children: [
-              if (_messages.isEmpty) const Text('Сообщений пока нет.'),
-              for (final message in _messages)
-                Align(
-                  alignment: message['mine'] == true
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 335),
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: message['mine'] == true
-                          ? MasterCheckDesign.sage
-                          : MasterCheckDesign.warm,
-                      borderRadius: BorderRadius.circular(14),
+                child: ListView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                  if (_messages.isEmpty) const Text('Сообщений пока нет.'),
+                  for (final message in _messages)
+                    Align(
+                      alignment: message['mine'] == true
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 335),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: message['mine'] == true
+                              ? MasterCheckDesign.sage
+                              : MasterCheckDesign.warm,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(message['text'] as String),
+                      ),
                     ),
-                    child: Text(message['text'] as String),
-                  ),
-                ),
-            ])),
+                ])),
             if (_error != null) Text(_error!),
             Padding(
                 padding: const EdgeInsets.all(16),
@@ -1625,12 +1692,12 @@ class _OrderChatState extends State<_OrderChat> {
                   children: [
                     TextField(
                         controller: _message,
-                        enabled: !_busy,
+                        enabled: !_sending,
                         maxLength: 2000,
                         decoration:
                             const InputDecoration(labelText: 'Сообщение')),
                     FilledButton(
-                        onPressed: _busy ? null : () => _update(send: true),
+                        onPressed: _sending ? null : _send,
                         child: const Text('Отправить сообщение')),
                   ],
                 )),
