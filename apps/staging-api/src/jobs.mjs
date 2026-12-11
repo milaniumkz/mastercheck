@@ -66,6 +66,33 @@ export async function createJob(db, actor, body) {
   return jobView(db, row);
 }
 
+export async function listOrders(db, actor, { role, history, cursor }) {
+  check(!actor.operator_role, 403, 'Список доступен участникам заказов');
+  check(role === 'customer' || role === 'specialist', 400, 'Выберите роль заказа');
+  check(history === 'true' || history === 'false', 400, 'Выберите раздел заказов');
+  check(cursor === undefined || (typeof cursor === 'string' &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(cursor)), 400, 'Недействительная страница заказов');
+  const owner = role === 'customer' ? 'customer_id' : 'specialist_id';
+  const pageSize = 20;
+  const { rows } = await db.query(`
+    SELECT id, status, category_id, details->>'summary' AS title
+    FROM jobs
+    WHERE ${owner} = $1 AND (status IN ('accepted', 'cancelled')) = $2
+      AND ($3::uuid IS NULL OR
+        (COALESCE(created_at, '-infinity'::timestamptz), id) <
+        (SELECT COALESCE(created_at, '-infinity'::timestamptz), id
+         FROM jobs WHERE id = $3 AND ${owner} = $1))
+    ORDER BY COALESCE(created_at, '-infinity'::timestamptz) DESC, id DESC
+    LIMIT $4
+  `, [actor.id, history === 'true', cursor ?? null, pageSize + 1]);
+  return {
+    items: rows.slice(0, pageSize).map(row => ({
+      id: row.id, title: row.title, status: row.status, categoryId: row.category_id,
+    })),
+    nextCursor: rows.length > pageSize ? rows[pageSize - 1].id : null,
+  };
+}
+
 export async function readJob(db, actor, id) {
   const row = await job(db, id, false);
   party(row, actor);

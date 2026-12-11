@@ -98,7 +98,7 @@ Object.defineProperty(ApiController.prototype, 'availability', { value: () => ({
 Get('/availability')(ApiController.prototype, 'availability', Object.getOwnPropertyDescriptor(ApiController.prototype, 'availability'));
 Get('/health')(ApiController.prototype, 'health', Object.getOwnPropertyDescriptor(ApiController.prototype, 'health'));
 
-function bind(name, method, path, schema, handler, { idempotent = false, status, publicRoute = false } = {}) {
+function bind(name, method, path, schema, handler, { idempotent = false, status, publicRoute = false, useQuery = false } = {}) {
   if (isProviderAuth && !name.startsWith('provider') && !name.startsWith('trial') && name !== 'catalog') return;
   if (!providerEnabled && name.startsWith('provider')) return;
   const validate = schema && ajv.compile(typeof schema === 'string' ? ref(schema) : schema);
@@ -110,7 +110,7 @@ function bind(name, method, path, schema, handler, { idempotent = false, status,
       if (publicRoute) return handler.call(this, request);
       const id = params.id ?? (name === 'inspectionQuote' ? request.query.jobId : undefined);
       if (name === 'inspectionQuote') check(validateUuid(id), 400, 'Invalid job identifier');
-      return authenticated(request, (db, actor) => handler(db, actor, method === Get ? id : body, params.id ?? params.step), { idempotent });
+      return authenticated(request, (db, actor) => handler(db, actor, useQuery ? request.query : method === Get ? id : body, params.id ?? params.step), { idempotent });
     },
   });
   const descriptor = Object.getOwnPropertyDescriptor(ApiController.prototype, name);
@@ -192,6 +192,7 @@ bind('requestApplicationChanges', Post, '/staging/applications/:id/changes', obj
 }), identity.requestChanges, command);
 bind('approveApplication', Post, '/staging/applications/:id/approval', object({ version, categoryId: { type: 'string', minLength: 1, maxLength: 96 } }), identity.approve, command);
 bind('createJob', Post, '/jobs', 'NewJob', jobs.createJob, command);
+bind('listOrders', Get, '/staging/orders', null, jobs.listOrders, { useQuery: true });
 bind('readJob', Get, '/jobs/:id', null, jobs.readJob);
 bind('deskSummary', Get, '/staging/desk-summary', null, deskSummary);
 bind('readChat', Get, '/staging/jobs/:id/chat', null, jobs.readChat);

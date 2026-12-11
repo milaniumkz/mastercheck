@@ -476,6 +476,14 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
             order_page(specialist, "Выплата")
             button(specialist, "Запросить выплату")
             _, _ = details(specialist, r"Выплата: ([a-f0-9-]+) · версия (\d+) · requested")
+    button(customer, "Список заказов")
+    order_page(customer, "История")
+    details(customer, r"Завершён")
+    details(customer, r"Отменён")
+    customer.get_by_role("button", name=re.compile("Сборка мебели.*Завершён")).first.click()
+    details(customer, r"Детали заказа")
+    details(customer, r"Работа принята")
+    assert textbox(customer, "ID заявки").count() == 0
     assert not errors, errors
     print("Browser staging passed. Job:", job_id, "Payout:", payout_id, "Refund:", refund["id"])
 

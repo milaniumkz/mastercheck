@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'estimate_editor.dart';
 import 'inspection_document.dart';
+import 'order_list.dart';
 import 'order_photo_image.dart'
     if (dart.library.js_interop) 'order_photo_image_web.dart';
 import 'service_picker.dart';
@@ -683,6 +684,33 @@ class _StagingHomeState extends State<StagingHome> {
           ),
         ),
       ));
+
+  Future<void> openOrderList() async {
+    final role = specialist ? 'specialist' : 'customer';
+    final selected = await Navigator.of(context).push<String>(MaterialPageRoute(
+      builder: (_) => OrderList(
+        specialist: specialist,
+        load: (history, cursor) => api(Uri(
+          path: '/staging/orders',
+          queryParameters: {
+            'role': role,
+            'history': '$history',
+            if (cursor != null) 'cursor': cursor,
+          },
+        ).toString()),
+      ),
+    ));
+    if (selected == null || !mounted) return;
+    final previous = jobId.text;
+    jobId.text = selected;
+    try {
+      await refreshOrder();
+    } catch (_) {
+      jobId.text = previous;
+      rethrow;
+    }
+    _showOrderScreen = order?['status'] != 'draft';
+  }
 
   List<Widget> jobControls({bool focused = false}) {
     final current = order;
@@ -1458,6 +1486,7 @@ class _StagingHomeState extends State<StagingHome> {
             ] else ...[
               action(
                   specialist ? 'Режим клиента' : 'Режим мастера', switchRole),
+              action('Список заказов', openOrderList),
               if (specialist) ...applicationControls(),
               const Divider(),
               ...jobControls(),
