@@ -484,6 +484,9 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     details(customer, r"Детали заказа")
     details(customer, r"Работа принята")
     assert textbox(customer, "ID заявки").count() == 0
+    button(customer, "Назад к заказам")
+    expect(customer.get_by_role("checkbox", name="История")).to_have_attribute("aria-checked", "true")
+    details(customer, r"Отменён")
     assert not errors, errors
     print("Browser staging passed. Job:", job_id, "Payout:", payout_id, "Refund:", refund["id"])
 

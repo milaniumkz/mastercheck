@@ -38,6 +38,7 @@ enum _OrderPage {
 
 class _StagingHomeState extends State<StagingHome> {
   bool _showOrderScreen = false;
+  bool _showOrderList = false;
   _OrderPage _orderPage = _OrderPage.order;
   final client = http.Client();
   final code = TextEditingController();
@@ -313,32 +314,37 @@ class _StagingHomeState extends State<StagingHome> {
 
   Future<void> refreshOrder() async {
     final refreshed = await api('/jobs/${jobId.text.trim()}');
-    if (order?['id'] != refreshed['id']) {
+    final id = refreshed['id'];
+    final activeDispute = refreshed['disputeOpen'] == true
+        ? await api('/staging/jobs/$id/dispute')
+        : null;
+    final photos = activeDispute == null
+        ? <Json>[]
+        : ((await api('/staging/disputes/${activeDispute['id']}/evidence'))[
+                'items'] as List)
+            .cast<Json>();
+    final visit = await api('/staging/jobs/$id/inspection');
+    final latestEstimate = refreshed['estimateId'] == null
+        ? null
+        : await api('/staging/jobs/$id/estimate');
+    final latestPayment = refreshed['paymentId'] == null
+        ? null
+        : await api('/payments/${refreshed['paymentId']}');
+    if (!mounted) return;
+    if (order?['id'] != id) {
       handoverPhoto = null;
       handoverNote.clear();
       payout = null;
       inspectionQuote = null;
       _orderPage = _OrderPage.order;
     }
-    final activeDispute = refreshed['disputeOpen'] == true
-        ? await api('/staging/jobs/${refreshed['id']}/dispute')
-        : null;
     order = refreshed;
     dispute = activeDispute;
-    if (activeDispute == null) {
-      disputePhotos = [];
-    } else {
-      await loadDisputePhotos(activeDispute['id'] as String);
-    }
-    final visit = await api('/staging/jobs/${refreshed['id']}/inspection');
+    disputePhotos = photos;
     inspection = visit['id'] == null ? null : visit;
     lastInspectionRefund = visit['lastRefund'] as Json?;
-    estimate = refreshed['estimateId'] == null
-        ? null
-        : await api('/staging/jobs/${refreshed['id']}/estimate');
-    payment = refreshed['paymentId'] == null
-        ? null
-        : await api('/payments/${refreshed['paymentId']}');
+    estimate = latestEstimate;
+    payment = latestPayment;
   }
 
   Future<void> loadDisputePhotos(String id) async {
@@ -685,31 +691,25 @@ class _StagingHomeState extends State<StagingHome> {
         ),
       ));
 
-  Future<void> openOrderList() async {
-    final role = specialist ? 'specialist' : 'customer';
-    final selected = await Navigator.of(context).push<String>(MaterialPageRoute(
-      builder: (_) => OrderList(
-        specialist: specialist,
-        load: (history, cursor) => api(Uri(
-          path: '/staging/orders',
-          queryParameters: {
-            'role': role,
-            'history': '$history',
-            if (cursor != null) 'cursor': cursor,
-          },
-        ).toString()),
-      ),
-    ));
-    if (selected == null || !mounted) return;
+  Future<void> openListedOrder(String selected) async {
     final previous = jobId.text;
     jobId.text = selected;
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
       await refreshOrder();
+      if (mounted) {
+        _orderPage = _OrderPage.order;
+        _showOrderScreen = true;
+      }
     } catch (_) {
-      jobId.text = previous;
+      if (mounted) jobId.text = previous;
       rethrow;
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
-    _showOrderScreen = order?['status'] != 'draft';
   }
 
   List<Widget> jobControls({bool focused = false}) {
@@ -1384,46 +1384,79 @@ class _StagingHomeState extends State<StagingHome> {
     ];
   }
 
+  Widget orderDetails(VoidCallback closeOrder) => Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            onPressed: busy ? null : closeOrder,
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Назад к заказам',
+          ),
+          title: const Text('Детали заказа'),
+          actions: [
+            IconButton(
+              onPressed: busy ? null : () => perform(refreshOrder),
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Обновить заказ',
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (error != null)
+                    Semantics(liveRegion: true, child: Text(error!)),
+                  ...jobControls(focused: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    if (_showOrderScreen && accessToken != null && order != null) {
-      void closeOrder() => setState(() => _showOrderScreen = false);
+    if (accessToken != null && (_showOrderList || _showOrderScreen)) {
+      void close() {
+        setState(() {
+          if (_showOrderScreen) {
+            _showOrderScreen = false;
+          } else {
+            _showOrderList = false;
+          }
+        });
+      }
+
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !busy) closeOrder();
+          if (!didPop && !busy) close();
         },
-        child: Scaffold(
-          appBar: AppBar(
-            leading: IconButton(
-              onPressed: busy ? null : closeOrder,
-              icon: const Icon(Icons.arrow_back),
-              tooltip: 'Назад к заказам',
-            ),
-            title: const Text('Детали заказа'),
-            actions: [
-              IconButton(
-                onPressed: busy ? null : () => perform(refreshOrder),
-                icon: const Icon(Icons.refresh),
-                tooltip: 'Обновить заказ',
-              ),
-            ],
-          ),
-          body: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    if (error != null)
-                      Semantics(liveRegion: true, child: Text(error!)),
-                    ...jobControls(focused: true),
-                  ],
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_showOrderList)
+              Offstage(
+                offstage: _showOrderScreen,
+                child: OrderList(
+                  specialist: specialist,
+                  close: close,
+                  open: openListedOrder,
+                  load: (history, cursor) => api(Uri(
+                    path: '/staging/orders',
+                    queryParameters: {
+                      'role': specialist ? 'specialist' : 'customer',
+                      'history': '$history',
+                      if (cursor != null) 'cursor': cursor,
+                    },
+                  ).toString()),
                 ),
               ),
-            ),
-          ),
+            if (_showOrderScreen && order != null) orderDetails(close),
+          ],
         ),
       );
     }
@@ -1486,7 +1519,11 @@ class _StagingHomeState extends State<StagingHome> {
             ] else ...[
               action(
                   specialist ? 'Режим клиента' : 'Режим мастера', switchRole),
-              action('Список заказов', openOrderList),
+              FilledButton(
+                onPressed:
+                    busy ? null : () => setState(() => _showOrderList = true),
+                child: const Text('Список заказов'),
+              ),
               if (specialist) ...applicationControls(),
               const Divider(),
               ...jobControls(),

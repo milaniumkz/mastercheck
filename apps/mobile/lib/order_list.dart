@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 
 class OrderList extends StatefulWidget {
-  const OrderList({super.key, required this.specialist, required this.load});
+  const OrderList(
+      {super.key,
+      required this.specialist,
+      required this.load,
+      required this.open,
+      required this.close});
 
   final bool specialist;
+  final Future<void> Function(String id) open;
+  final VoidCallback close;
   final Future<Map<String, dynamic>> Function(bool history, String? cursor)
       load;
 
@@ -15,6 +22,8 @@ class _OrderListState extends State<OrderList> {
   final orders = <Map<String, dynamic>>[];
   bool history = false;
   bool loading = true;
+  bool opening = false;
+  final scroll = ScrollController();
   String? cursor;
   String? error;
 
@@ -22,6 +31,29 @@ class _OrderListState extends State<OrderList> {
   void initState() {
     super.initState();
     fetch();
+  }
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> open(String id) async {
+    setState(() {
+      opening = true;
+    });
+    try {
+      await widget.open(id);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось открыть заказ.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => opening = false);
+    }
   }
 
   Future<void> fetch({bool more = false}) async {
@@ -48,7 +80,8 @@ class _OrderListState extends State<OrderList> {
   }
 
   void choose(bool value) {
-    if (loading || history == value) return;
+    if (loading || opening || history == value) return;
+    if (scroll.hasClients) scroll.jumpTo(0);
     setState(() => history = value);
     fetch();
   }
@@ -69,9 +102,14 @@ class _OrderListState extends State<OrderList> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: Text(widget.specialist ? 'Рабочие заказы' : 'Мои заказы'),
+          leading: IconButton(
+            tooltip: 'Назад',
+            icon: const BackButtonIcon(),
+            onPressed: opening ? null : widget.close,
+          ),
           actions: [
             IconButton(
-              onPressed: loading ? null : () => fetch(),
+              onPressed: loading || opening ? null : () => fetch(),
               tooltip: 'Обновить список',
               icon: const Icon(Icons.refresh),
             ),
@@ -82,19 +120,23 @@ class _OrderListState extends State<OrderList> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: ListView(
+                controller: scroll,
                 padding: const EdgeInsets.all(16),
                 children: [
                   Wrap(spacing: 8, children: [
                     ChoiceChip(
                         label: const Text('Текущие'),
                         selected: !history,
-                        onSelected: loading ? null : (_) => choose(false)),
+                        onSelected:
+                            loading || opening ? null : (_) => choose(false)),
                     ChoiceChip(
                         label: const Text('История'),
                         selected: history,
-                        onSelected: loading ? null : (_) => choose(true)),
+                        onSelected:
+                            loading || opening ? null : (_) => choose(true)),
                   ]),
                   const SizedBox(height: 12),
+                  if (opening) const LinearProgressIndicator(),
                   for (final order in orders)
                     Card(
                       child: ListTile(
@@ -102,8 +144,9 @@ class _OrderListState extends State<OrderList> {
                         title: Text(order['title'] as String),
                         subtitle: Text(status(order['status'])),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () =>
-                            Navigator.pop(context, order['id'] as String),
+                        onTap: opening || loading
+                            ? null
+                            : () => open(order['id'] as String),
                       ),
                     ),
                   if (loading)
@@ -119,7 +162,7 @@ class _OrderListState extends State<OrderList> {
                         : 'Текущих заказов пока нет.')
                   else if (cursor != null)
                     OutlinedButton(
-                        onPressed: () => fetch(more: true),
+                        onPressed: opening ? null : () => fetch(more: true),
                         child: const Text('Показать ещё')),
                 ],
               ),
