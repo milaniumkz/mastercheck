@@ -177,8 +177,15 @@ def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens
     button(customer, "Согласовать смету")
     details(customer, r"Оплата заказа")
     button(customer, "Назад к заказам")
+    button(customer, "Посмотреть смету")
+    details(customer, r"Согласованная смета")
+    details(customer, r"Корпус закреплён")
+    assert customer.get_by_role("button", name="Согласовать смету", exact=True).count() == 0
+    customer.get_by_role("button", name="Back", exact=True).click()
     button(customer, "Выставить учебный счёт")
     (payment_id,) = details(customer, r"Счёт: ([a-f0-9-]+) · pending")
+    button(customer, "Проверить статус оплаты")
+    details(customer, r"Ожидается подтверждение по выписке")
     capture(customer, screens, "06-payment", "Оплата заказа")
 
     operation = "DEMO-" + uuid4().hex[:12].upper()

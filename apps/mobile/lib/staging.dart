@@ -617,6 +617,73 @@ class _StagingHomeState extends State<StagingHome> {
         ]),
       );
 
+  List<Widget> estimateTerms(Json agreed) => [
+        if (agreed['terms'] case final Map terms)
+          _orderFacts('Условия выполнения', [
+            if (terms['workDate'] case final String date)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_outlined),
+                title: const Text('Дата выполнения'),
+                subtitle: Text(
+                  '${date.split('-').reversed.join('.')}${terms['workTime'] == null ? '' : ' · ${terms['workTime']} (Павлодар)'}',
+                ),
+              ),
+            if (terms['materials'] case final String materials)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: const Text('Материалы'),
+                subtitle: Text(materials),
+              ),
+          ]),
+      ];
+
+  List<Widget> estimateSummary(Json agreed) {
+    final works = (agreed['works'] as List? ?? const []).cast<Map>();
+    return [
+      _orderFacts('Смета №${agreed['version']}', [
+        for (final work in works) _workLine(work),
+        const Divider(),
+        _workLine({'title': 'Итого за работу', 'amount': agreed['total']}),
+      ]),
+      if (specialist)
+        _orderFacts('Расчёт выплаты', [
+          _workLine({'title': 'Комиссия', 'amount': agreed['commission']}),
+          _workLine({'title': 'После приёмки', 'amount': agreed['masterNet']}),
+        ]),
+      _orderFacts('Критерии приёмки', [
+        for (final work in works)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.check_circle_outline),
+            title: Text(work['title'] as String),
+            subtitle: Text(work['acceptanceCriteria'] as String),
+          ),
+      ]),
+      ...estimateTerms(agreed),
+      const Text('Дополнительные работы требуют отдельного согласования.'),
+    ];
+  }
+
+  Future<void> viewAgreedEstimate(Json agreed) =>
+      Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Согласованная смета')),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: estimateSummary(agreed),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+
   List<Widget> jobControls({bool focused = false}) {
     final current = order;
     final agreed = estimate;
@@ -796,54 +863,14 @@ class _StagingHomeState extends State<StagingHome> {
               ),
           ] else if (agreed != null && !isHandover && state != 'assigned')
             amountCard(
-              payment == null ? 'Сумма заказа' : 'Сумма счёта',
+              state == 'estimate_agreed'
+                  ? 'К оплате'
+                  : payment == null
+                      ? 'Сумма заказа'
+                      : 'Сумма счёта',
               agreed['total']['amountTiyn'] as int,
             ),
-          if (state == 'assigned' && agreed != null) ...[
-            _orderFacts('Смета №${agreed['version']}', [
-              for (final work in works) _workLine(work),
-              const Divider(),
-              _workLine(
-                  {'title': 'Итого за работу', 'amount': agreed['total']}),
-            ]),
-            if (specialist)
-              _orderFacts('Расчёт выплаты', [
-                _workLine(
-                    {'title': 'Комиссия', 'amount': agreed['commission']}),
-                _workLine(
-                    {'title': 'После приёмки', 'amount': agreed['masterNet']}),
-              ]),
-            _orderFacts('Критерии приёмки', [
-              for (final work in works)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.check_circle_outline),
-                  title: Text(work['title'] as String),
-                  subtitle: Text(work['acceptanceCriteria'] as String),
-                ),
-            ]),
-            if (agreed['terms'] case final Map terms)
-              _orderFacts('Условия выполнения', [
-                if (terms['workDate'] case final String date)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.calendar_today_outlined),
-                    title: const Text('Дата выполнения'),
-                    subtitle: Text(
-                      '${date.split('-').reversed.join('.')}${terms['workTime'] == null ? '' : ' · ${terms['workTime']} (Павлодар)'}',
-                    ),
-                  ),
-                if (terms['materials'] case final String materials)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    title: const Text('Материалы'),
-                    subtitle: Text(materials),
-                  ),
-              ]),
-            const Text(
-                'Дополнительные работы требуют отдельного согласования.'),
-          ],
+          if (state == 'assigned' && agreed != null) ...estimateSummary(agreed),
           if (current['handover'] case final Map delivery
               when state == 'handover') ...[
             Text(delivery['note'] as String),
@@ -881,13 +908,30 @@ class _StagingHomeState extends State<StagingHome> {
               label: const Text('Вызвать отдел качества'),
             ),
           ],
-          if (state == 'estimate_agreed' && payment != null)
-            _orderFacts('Оплата', [
-              const Text('Kaspi Pay'),
-              Text(payment!['status'] == 'pending'
-                  ? 'Ожидается подтверждение по выписке'
-                  : 'Статус счёта: ${payment!['status']}'),
+          if (state == 'estimate_agreed') ...[
+            _orderFacts('Kaspi Pay', [
+              if (agreed != null)
+                Text('Согласована смета №${agreed['version']}'),
+              Text(payment == null
+                  ? 'Счёт ещё не выставлен'
+                  : 'Ожидается подтверждение по выписке'),
             ]),
+            if (!specialist && payment != null)
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => perform(refreshOrder),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Проверить статус оплаты'),
+              ),
+          ],
+          if (agreed != null &&
+              ['estimate_agreed', 'paid', 'in_progress'].contains(state))
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => viewAgreedEstimate(agreed),
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('Посмотреть смету'),
+            ),
+          if (agreed != null && ['paid', 'in_progress'].contains(state))
+            ...estimateTerms(agreed),
           if (['paid', 'in_progress'].contains(state))
             _orderFacts('Ход заказа', [
               const Text('Оплата подтверждена'),
