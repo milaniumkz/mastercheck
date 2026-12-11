@@ -1577,6 +1577,7 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
   Timer? _poll;
   bool _loading = false;
   bool _sending = false;
+  int _newMessages = 0;
   String? _error;
 
   @override
@@ -1584,6 +1585,7 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startPolling();
+    _scroll.addListener(_clearMessageIndicator);
     _scrollToLatest();
   }
 
@@ -1613,12 +1615,24 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _scrollToLatest() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) {
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
-      }
-    });
+  bool get _nearLatest =>
+      !_scroll.hasClients || _scroll.position.extentAfter < 80;
+
+  void _clearMessageIndicator() {
+    if (_newMessages != 0 && _nearLatest) {
+      setState(() => _newMessages = 0);
+    }
+  }
+
+  Future<void> _scrollToLatest() async {
+    await WidgetsBinding.instance.endOfFrame;
+    for (var attempt = 0;
+        attempt < 4 && mounted && _scroll.hasClients;
+        attempt++) {
+      if (_scroll.position.extentAfter < 1) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   Future<void> _load({bool manual = false, bool follow = false}) async {
@@ -1629,11 +1643,14 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
       final page = await widget.load(after: after);
       if (!mounted) return;
       final messages = (page['messages'] as List).cast<Json>();
-      final nearBottom =
-          !_scroll.hasClients || _scroll.position.extentAfter < 80;
+      final nearBottom = _nearLatest;
       if (messages.isNotEmpty || _error == 'Не удалось обновить чат.') {
         setState(() {
           _messages.addAll(messages);
+          if (!nearBottom && !follow) {
+            _newMessages +=
+                messages.where((message) => message['mine'] != true).length;
+          }
           if (after == null) _hasOlder = page['hasOlder'] == true;
           if (_error == 'Не удалось обновить чат.') _error = null;
         });
@@ -1754,30 +1771,46 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
                     style: Theme.of(context).textTheme.titleMedium),
               ),
             Expanded(
-                child: CustomScrollView(
-              controller: _scroll,
-              center: _messageStart,
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverList.builder(
-                    itemCount: _older.length,
-                    itemBuilder: (_, index) => _bubble(_older[index]),
+                child: Stack(fit: StackFit.expand, children: [
+              CustomScrollView(
+                controller: _scroll,
+                center: _messageStart,
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    sliver: SliverList.builder(
+                      itemCount: _older.length,
+                      itemBuilder: (_, index) => _bubble(_older[index]),
+                    ),
+                  ),
+                  SliverPadding(
+                    key: _messageStart,
+                    padding: const EdgeInsets.all(16),
+                    sliver: _messages.isEmpty
+                        ? const SliverToBoxAdapter(
+                            child: Text('Сообщений пока нет.'))
+                        : SliverList.builder(
+                            itemCount: _messages.length,
+                            itemBuilder: (_, index) =>
+                                _bubble(_messages[index]),
+                          ),
+                  ),
+                ],
+              ),
+              if (_newMessages > 0)
+                Positioned(
+                  right: 16,
+                  bottom: 12,
+                  child: Semantics(
+                    liveRegion: true,
+                    child: FilledButton.tonalIcon(
+                      onPressed: _scrollToLatest,
+                      icon: const Icon(Icons.arrow_downward),
+                      label: Text('Новые сообщения · $_newMessages'),
+                    ),
                   ),
                 ),
-                SliverPadding(
-                  key: _messageStart,
-                  padding: const EdgeInsets.all(16),
-                  sliver: _messages.isEmpty
-                      ? const SliverToBoxAdapter(
-                          child: Text('Сообщений пока нет.'))
-                      : SliverList.builder(
-                          itemCount: _messages.length,
-                          itemBuilder: (_, index) => _bubble(_messages[index]),
-                        ),
-                ),
-              ],
-            )),
+            ])),
             if (_error != null) Text(_error!),
             Padding(
                 padding: const EdgeInsets.all(16),
