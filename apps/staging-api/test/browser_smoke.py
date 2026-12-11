@@ -15,31 +15,29 @@ from playwright.sync_api import expect, sync_playwright
 def button(page, label):
     page.bring_to_front()
     target = page.get_by_role("button", name=label, exact=True)
-    if target.count() == 0 and page.url.endswith("/mobile/"):
-        viewport = page.viewport_size
-        page.mouse.move(viewport["width"] // 2, viewport["height"] // 2)
-        page.mouse.wheel(0, -3000)
-        for _ in range(12):
-            if target.count():
-                break
-            page.mouse.wheel(0, 450)
-            page.wait_for_timeout(100)
+    if page.url.endswith("/mobile/"):
+        scroll_flutter_action(page, target)
     target.click()
+
+
+def scroll_flutter_action(page, target):
+    viewport = page.viewport_size
+    page.mouse.move(viewport["width"] // 2, viewport["height"] // 2)
+    if target.count() == 0:
+        page.mouse.wheel(0, -3000)
+        page.wait_for_timeout(100)
+    for _ in range(12):
+        bounds = target.bounding_box() if target.count() else None
+        if bounds and 65 <= bounds["y"] and bounds["y"] + bounds["height"] < viewport["height"]:
+            return
+        page.mouse.wheel(0, -300 if bounds and bounds["y"] < 65 else 300)
+        page.wait_for_timeout(100)
 
 
 def order_page(page, label):
     page.bring_to_front()
     target = page.get_by_role("checkbox", name=label, exact=True)
-    viewport = page.viewport_size
-    page.mouse.move(viewport["width"] // 2, viewport["height"] // 2)
-    if target.count() == 0:
-        page.mouse.wheel(0, -3000)
-    for _ in range(12):
-        bounds = target.bounding_box() if target.count() else None
-        if bounds and 0 <= bounds["y"] < viewport["height"] - bounds["height"]:
-            break
-        page.mouse.wheel(0, -300 if bounds and bounds["y"] < 0 else 300)
-        page.wait_for_timeout(100)
+    scroll_flutter_action(page, target)
     target.click()
 
 
@@ -121,7 +119,10 @@ def capture(page, folder, name, anchor=None):
         return
     page.bring_to_front()
     if anchor:
-        page.get_by_text(anchor, exact=False).first.scroll_into_view_if_needed()
+        target = page.get_by_text(anchor, exact=False).first
+        if page.url.endswith("/mobile/"):
+            scroll_flutter_action(page, target)
+        target.scroll_into_view_if_needed()
     page.screenshot(path=str(folder / (name + ".png")), animations="disabled")
 
 
@@ -143,12 +144,24 @@ def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens
     type_flutter(specialist, "ID заявки", job_id)
     button(specialist, "Открыть заявку")
     capture(specialist, screens, "26-masterhome")
-    button(specialist, "Предложить смету 40 000 ₸")
-    capture(specialist, screens, "27-masterestimate")
+    button(specialist, "Составить смету")
+    type_flutter(specialist, "Критерий приёмки 1", "Корпус закреплён")
+    type_flutter(specialist, "Стоимость 1, ₸", "25000")
+    button(specialist, "Добавить работу")
+    type_flutter(specialist, "Работа 2", "Установка дверей")
+    type_flutter(specialist, "Критерий приёмки 2", "Двери открываются свободно")
+    type_flutter(specialist, "Стоимость 2, ₸", "15000")
+    button(specialist, "Передать клиенту смету")
+    if screens:
+        button(specialist, "К деталям заказа")
+        details(specialist, r"Расчёт выплаты")
+        capture(specialist, screens, "27-masterestimate", "Смета для клиента")
+        button(specialist, "Назад к заказам")
     button(specialist, "Согласовать смету")
     button(customer, "Открыть заявку")
     button(customer, "К деталям заказа")
     details(customer, r"Смета на работы")
+    details(customer, r"Установка дверей")
     assert textbox(customer, "ID заявки").count() == 0
     capture(customer, screens, "05-estimate", "Смета на работы")
     button(customer, "Согласовать смету")
@@ -350,7 +363,11 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     button(customer, "Открыть заявку")
     button(customer, "Подтвердить приёмку")
     details(customer, r"Заявка: ([a-f0-9-]+) · accepted")
-    capture(customer, screens, "10-accepted", "Работа принята")
+    if screens:
+        button(customer, "К деталям заказа")
+        details(customer, r"Принято на сумму")
+        capture(customer, screens, "10-accepted", "Работа принята")
+        button(customer, "Назад к заказам")
     button(specialist, "Открыть заявку")
     order_page(specialist, "Выплата")
     button(specialist, "Запросить выплату")

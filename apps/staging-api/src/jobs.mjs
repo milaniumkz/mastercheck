@@ -32,6 +32,9 @@ export function move(db, id, status) {
 async function jobView(db, row) {
   const estimate = await currentEstimate(db, row.id);
   const payment = await first(db, 'SELECT id FROM payments WHERE job_id = $1', [row.id]);
+  const acceptance = row.status === 'accepted'
+    ? await first(db, 'SELECT accepted_tiyn, partial_proposal_id FROM acceptances WHERE job_id = $1', [row.id])
+    : null;
   const delivery = await first(db, `
     SELECT handovers.note, order_photos.id AS photo_id FROM handovers
     LEFT JOIN order_photos ON order_photos.handover_id = handovers.id
@@ -43,6 +46,7 @@ async function jobView(db, row) {
     ...(estimate && { estimateId: estimate.id }),
     ...(payment && { paymentId: payment.id }),
     ...(delivery && { handover: { note: delivery.note, photoId: delivery.photo_id } }),
+    ...(acceptance && { acceptance: { amount: money(acceptance.accepted_tiyn), partial: acceptance.partial_proposal_id !== null } }),
   };
 }
 

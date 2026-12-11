@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
+import 'estimate_editor.dart';
 import 'inspection_document.dart';
 import 'order_photo_image.dart'
     if (dart.library.js_interop) 'order_photo_image_web.dart';
@@ -722,8 +723,17 @@ class _StagingHomeState extends State<StagingHome> {
                 'Выплата: ${payout!['id']} · версия ${payout!['version']} · ${payout!['status']}'),
         ],
         if (page == _OrderPage.order) ...[
+          if (state == 'accepted')
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: CircleAvatar(
+                backgroundColor: MasterCheckDesign.sage,
+                radius: 26,
+                child: Icon(Icons.check),
+              ),
+            ),
           sectionHeader(
-              'Заказ',
+              state == 'accepted' ? 'Заказ завершён' : 'Заказ',
               switch (state) {
                 'assigned' when agreed != null =>
                   specialist ? 'Смета для клиента' : 'Смета на работы',
@@ -732,18 +742,59 @@ class _StagingHomeState extends State<StagingHome> {
                 'in_progress' =>
                   specialist ? 'Сдать работу' : 'Заказ в работе',
                 'handover' => 'Проверьте результат',
-                'accepted' => 'Работа принята',
+                'accepted' => current['acceptance']?['partial'] == true
+                    ? 'Работа принята частично'
+                    : 'Работа принята',
                 _ => current['title'] as String? ?? 'Детали заказа',
               }),
-          if (agreed != null && !isHandover)
+          if (current['acceptance']?['amount']?['amountTiyn']
+              case final int amount) ...[
+            amountCard('Принято на сумму', amount),
+            _orderFacts('Подтверждение', const [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.check_circle_outline),
+                title: Text('Приёмка записана'),
+                subtitle: Text('Второго платежа нет'),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.schedule),
+                title: Text('Выплата мастеру отдельно'),
+                subtitle: Text('Статус перевода подтверждается по банку'),
+              ),
+            ]),
+          ] else if (agreed != null && !isHandover && state != 'assigned')
             amountCard(
               payment == null ? 'Сумма заказа' : 'Сумма счёта',
               agreed['total']['amountTiyn'] as int,
             ),
-          if (state == 'assigned' && works.isNotEmpty)
-            _orderFacts('Объём работ', [
+          if (state == 'assigned' && agreed != null) ...[
+            _orderFacts('Смета №${agreed['version']}', [
               for (final work in works) _workLine(work),
+              const Divider(),
+              _workLine(
+                  {'title': 'Итого за работу', 'amount': agreed['total']}),
             ]),
+            if (specialist)
+              _orderFacts('Расчёт выплаты', [
+                _workLine(
+                    {'title': 'Комиссия', 'amount': agreed['commission']}),
+                _workLine(
+                    {'title': 'После приёмки', 'amount': agreed['masterNet']}),
+              ]),
+            _orderFacts('Критерии приёмки', [
+              for (final work in works)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.check_circle_outline),
+                  title: Text(work['title'] as String),
+                  subtitle: Text(work['acceptanceCriteria'] as String),
+                ),
+            ]),
+            const Text(
+                'Дополнительные работы требуют отдельного согласования.'),
+          ],
           if (current['handover'] case final Map delivery
               when state == 'handover') ...[
             Text(delivery['note'] as String),
@@ -806,17 +857,19 @@ class _StagingHomeState extends State<StagingHome> {
             }),
           ],
           if (specialist && state == 'assigned' && agreed == null)
-            action('Предложить смету 40 000 ₸', () async {
-              await api('$path/estimates', body: {
-                'jobVersion': version,
-                'works': [
-                  {
-                    'title': serviceName(current['categoryId']),
-                    'acceptanceCriteria': 'Выполнена согласованная работа',
-                    'amount': {'currency': 'KZT', 'amountTiyn': 4000000},
-                  }
-                ],
-              });
+            action('Составить смету', () async {
+              final saved = await Navigator.push<bool>(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => EstimateEditor(
+                          service: serviceName(current['categoryId']),
+                          save: (rows) async {
+                            await api('$path/estimates',
+                                body: {'jobVersion': version, 'works': rows});
+                          },
+                        )),
+              );
+              if (saved != true || !mounted) return;
               await refreshOrder();
             }),
           if (state == 'assigned' && agreed != null)
