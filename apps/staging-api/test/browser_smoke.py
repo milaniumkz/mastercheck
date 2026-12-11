@@ -363,6 +363,13 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     button(customer, "Открыть заявку")
     button(customer, "Подтвердить приёмку")
     details(customer, r"Заявка: ([a-f0-9-]+) · accepted")
+    button(customer, "Оставить отзыв")
+    order_page(customer, "Оценка 5 из 5 5")
+    type_flutter(customer, "Комментарий к отзыву", "Синтетический отзыв о работе")
+    button(customer, "Сохранить отзыв")
+    details(customer, r"Синтетический отзыв о работе")
+    button(customer, "Открыть заявку")
+    details(customer, r"Оценка: 5 из 5")
     if screens:
         button(customer, "К деталям заказа")
         details(customer, r"Принято на сумму")

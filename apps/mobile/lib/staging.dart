@@ -222,6 +222,11 @@ class _StagingHomeState extends State<StagingHome> {
                   ? 'Допуск к услуге подтверждён'
                   : 'Допуск к услуге недоступен'),
             )),
+            if (profile['rating'] case final Map rating
+                when rating['count'] != 0)
+              _orderFacts('Оценки заказчиков', [
+                Text('${rating['average']} из 5 · оценок: ${rating['count']}'),
+              ]),
             sectionHeader('Опыт', 'Примеры работы'),
             if ((profile['portfolio'] as List).isEmpty)
               const Text('Примеров по этой услуге пока нет.'),
@@ -764,6 +769,31 @@ class _StagingHomeState extends State<StagingHome> {
                 subtitle: Text('Статус перевода подтверждается по банку'),
               ),
             ]),
+            if (current['review'] case final Map review)
+              _orderFacts(specialist ? 'Отзыв заказчика' : 'Ваш отзыв', [
+                Text('Оценка: ${review['rating']} из 5'),
+                if ((review['comment'] as String).isNotEmpty)
+                  Text(review['comment'] as String),
+              ])
+            else if (!specialist)
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => perform(() async {
+                          final saved = await showDialog<bool>(
+                            context: context,
+                            barrierDismissible: false,
+                            builder: (_) =>
+                                _OrderReview(save: (rating, comment) async {
+                              await api('$stagePath/review',
+                                  body: {'rating': rating, 'comment': comment});
+                            }),
+                          );
+                          if (saved == true && mounted) await refreshOrder();
+                        }),
+                icon: const Icon(Icons.rate_review_outlined),
+                label: const Text('Оставить отзыв'),
+              ),
           ] else if (agreed != null && !isHandover && state != 'assigned')
             amountCard(
               payment == null ? 'Сумма заказа' : 'Сумма счёта',
@@ -1514,5 +1544,92 @@ class _OrderPhotoState extends State<_OrderPhoto> {
             ),
           );
         },
+      );
+}
+
+class _OrderReview extends StatefulWidget {
+  const _OrderReview({required this.save});
+
+  final Future<void> Function(int rating, String comment) save;
+
+  @override
+  State<_OrderReview> createState() => _OrderReviewState();
+}
+
+class _OrderReviewState extends State<_OrderReview> {
+  final comment = TextEditingController();
+  int? rating;
+  bool saving = false;
+  String? error;
+
+  @override
+  void dispose() {
+    comment.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit(int value) async {
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      await widget.save(value, comment.text.trim());
+      if (mounted) Navigator.pop(context, true);
+    } catch (exception) {
+      if (mounted)
+        setState(() {
+          saving = false;
+          error = exception is StateError
+              ? exception.message
+              : 'Не удалось сохранить отзыв';
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !saving,
+        child: AlertDialog(
+          title: const Text('Оставить отзыв'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Wrap(
+                spacing: 4,
+                children: [
+                  for (var value = 1; value <= 5; value++)
+                    ChoiceChip(
+                      label: Text('$value'),
+                      tooltip: 'Оценка $value из 5',
+                      selected: rating == value,
+                      onSelected:
+                          saving ? null : (_) => setState(() => rating = value),
+                    ),
+                ],
+              ),
+              TextField(
+                controller: comment,
+                enabled: !saving,
+                maxLength: 1000,
+                maxLines: 3,
+                decoration:
+                    const InputDecoration(labelText: 'Комментарий к отзыву'),
+              ),
+              if (error != null)
+                Semantics(liveRegion: true, child: Text(error!)),
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(context),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed:
+                  saving || rating == null ? null : () => submit(rating!),
+              child: const Text('Сохранить отзыв'),
+            ),
+          ],
+        ),
       );
 }

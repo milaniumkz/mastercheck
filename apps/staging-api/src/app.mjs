@@ -256,6 +256,10 @@ bind('approveReturn', Post, '/staging/disputes/:id/refund-review', object({ vers
 bind('requestRefund', Post, '/admin/refunds', 'RefundRequest', refunds.requestRefund, command);
 bind('confirmRefund', Post, '/staging/refunds/:id/statement-events', object({ eventId: uuid, paymentId: uuid, amount: ref('Money') }), refunds.confirmRefund, command);
 bind('accept', Post, '/jobs/:id/acceptances', 'Acceptance', jobs.accept, command);
+bind('reviewOrder', Post, '/staging/jobs/:id/review', object({
+  rating: { type: 'integer', minimum: 1, maximum: 5 },
+  comment: { type: 'string', maxLength: 1000 },
+}), jobs.reviewOrder, command);
 bind('requestPayout', Post, '/payout-requests', 'PayoutRequest', finance.requestPayout, command);
 bind('readPayout', Get, '/payout-requests/:id', null, finance.readPayout);
 bind('recordTransfer', Post, '/staging/payouts/:id/statement-entries', object({ version, bankReference }), finance.recordTransfer, command);

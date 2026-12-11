@@ -33,7 +33,11 @@ async function jobView(db, row) {
   const estimate = await currentEstimate(db, row.id);
   const payment = await first(db, 'SELECT id FROM payments WHERE job_id = $1', [row.id]);
   const acceptance = row.status === 'accepted'
-    ? await first(db, 'SELECT accepted_tiyn, partial_proposal_id FROM acceptances WHERE job_id = $1', [row.id])
+    ? await first(db, `
+      SELECT a.accepted_tiyn, a.partial_proposal_id, r.rating, r.comment
+      FROM acceptances a LEFT JOIN order_reviews r USING (job_id)
+      WHERE a.job_id = $1
+    `, [row.id])
     : null;
   const delivery = await first(db, `
     SELECT handovers.note, order_photos.id AS photo_id FROM handovers
@@ -46,6 +50,7 @@ async function jobView(db, row) {
     ...(estimate && { estimateId: estimate.id }),
     ...(payment && { paymentId: payment.id }),
     ...(delivery && { handover: { note: delivery.note, photoId: delivery.photo_id } }),
+    ...(acceptance?.rating && { review: { rating: acceptance.rating, comment: acceptance.comment } }),
     ...(acceptance && { acceptance: { amount: money(acceptance.accepted_tiyn), partial: acceptance.partial_proposal_id !== null } }),
   };
 }
@@ -188,6 +193,18 @@ export async function accept(db, actor, body, id) {
   return jobView(db, await move(db, id, 'accepted'));
 }
 
+export async function reviewOrder(db, actor, body, id) {
+  const row = await job(db, id);
+  party(row, actor, 'customer');
+  state(row, 'accepted');
+  const result = await first(db, `
+    INSERT INTO order_reviews (job_id, rating, comment) VALUES ($1, $2, $3)
+    ON CONFLICT (job_id) DO NOTHING RETURNING rating, comment
+  `, [id, body.rating, body.comment.trim()]);
+  check(result, 409, 'Отзыв по этому заказу уже сохранён');
+  return result;
+}
+
 export async function readChat(db, actor, id) {
   const row = await job(db, id, false);
   party(row, actor);
@@ -227,9 +244,15 @@ export async function readAssignedSpecialist(db, actor, id) {
     FROM applications a WHERE a.account_id = $1
   `, [row.specialist_id, row.category_id]);
   check(profile, 404, 'Анкета мастера недоступна');
+  const rating = await first(db, `
+    SELECT count(*)::int AS count, round(avg(r.rating), 1)::float8 AS average
+    FROM order_reviews r JOIN jobs j ON j.id = r.job_id
+    WHERE j.specialist_id = $1 AND j.category_id = $2 AND j.status = 'accepted'
+  `, [row.specialist_id, row.category_id]);
   return {
     service: findService(row.category_id)?.name,
     approved: profile.approved,
+    rating,
     portfolio: profile.portfolio.filter(item => item.categoryId === row.category_id),
   };
 }
