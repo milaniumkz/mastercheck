@@ -6,9 +6,11 @@ class OrderList extends StatefulWidget {
       required this.specialist,
       required this.load,
       required this.open,
-      required this.close});
+      required this.close,
+      this.returnedOrder});
 
   final bool specialist;
+  final Map<String, dynamic>? returnedOrder;
   final Future<void> Function(String id) open;
   final VoidCallback close;
   final Future<Map<String, dynamic>> Function(bool history, String? cursor)
@@ -23,6 +25,7 @@ class _OrderListState extends State<OrderList> {
   bool history = false;
   bool loading = true;
   bool opening = false;
+  bool retryMore = false;
   final scroll = ScrollController();
   String? cursor;
   String? error;
@@ -31,6 +34,22 @@ class _OrderListState extends State<OrderList> {
   void initState() {
     super.initState();
     fetch();
+  }
+
+  @override
+  void didUpdateWidget(covariant OrderList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final updated = widget.returnedOrder;
+    if (updated == null || identical(updated, oldWidget.returnedOrder)) return;
+    final index = orders.indexWhere((order) => order['id'] == updated['id']);
+    if (index == -1) return;
+    final archived =
+        updated['status'] == 'accepted' || updated['status'] == 'cancelled';
+    if (archived == history) {
+      orders[index] = {...orders[index], ...updated};
+    } else {
+      orders.removeAt(index);
+    }
   }
 
   @override
@@ -63,6 +82,7 @@ class _OrderListState extends State<OrderList> {
         cursor = null;
       }
       loading = true;
+      retryMore = more;
       error = null;
     });
     try {
@@ -139,6 +159,7 @@ class _OrderListState extends State<OrderList> {
                   if (opening) const LinearProgressIndicator(),
                   for (final order in orders)
                     Card(
+                      key: ValueKey(order['id']),
                       child: ListTile(
                         leading: const Icon(Icons.receipt_long_outlined),
                         title: Text(order['title'] as String),
@@ -154,9 +175,9 @@ class _OrderListState extends State<OrderList> {
                   else if (error != null) ...[
                     Semantics(liveRegion: true, child: Text(error!)),
                     TextButton(
-                        onPressed: () => fetch(more: orders.isNotEmpty),
+                        onPressed: () => fetch(more: retryMore),
                         child: const Text('Повторить')),
-                  ] else if (orders.isEmpty)
+                  ] else if (orders.isEmpty && cursor == null)
                     Text(history
                         ? 'История заказов пока пуста.'
                         : 'Текущих заказов пока нет.')

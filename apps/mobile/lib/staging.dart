@@ -39,6 +39,7 @@ enum _OrderPage {
 class _StagingHomeState extends State<StagingHome> {
   bool _showOrderScreen = false;
   bool _showOrderList = false;
+  Json? _returnedListOrder;
   _OrderPage _orderPage = _OrderPage.order;
   final client = http.Client();
   final code = TextEditingController();
@@ -1423,9 +1424,11 @@ class _StagingHomeState extends State<StagingHome> {
       void close() {
         setState(() {
           if (_showOrderScreen) {
+            if (_showOrderList) _returnedListOrder = order;
             _showOrderScreen = false;
           } else {
             _showOrderList = false;
+            _returnedListOrder = null;
           }
         });
       }
@@ -1443,6 +1446,7 @@ class _StagingHomeState extends State<StagingHome> {
                 offstage: _showOrderScreen,
                 child: OrderList(
                   specialist: specialist,
+                  returnedOrder: _returnedListOrder,
                   close: close,
                   open: openListedOrder,
                   load: (history, cursor) => api(Uri(
