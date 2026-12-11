@@ -151,6 +151,13 @@ def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens
     type_flutter(specialist, "Работа 2", "Установка дверей")
     type_flutter(specialist, "Критерий приёмки 2", "Двери открываются свободно")
     type_flutter(specialist, "Стоимость 2, ₸", "15000")
+    for label, value in [
+        (re.compile(r"^Дата выполнения"), "2027-06-15"),
+        (re.compile(r"^Время в Павлодаре"), "15:00"),
+        ("Условия по материалам", "Материалы предоставляет заказчик"),
+    ]:
+        scroll_flutter_action(specialist, textbox(specialist, label))
+        type_flutter(specialist, label, value)
     button(specialist, "Передать клиенту смету")
     if screens:
         button(specialist, "К деталям заказа")
@@ -162,6 +169,9 @@ def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens
     button(customer, "К деталям заказа")
     details(customer, r"Смета на работы")
     details(customer, r"Установка дверей")
+    scroll_flutter_action(customer, customer.get_by_text("Материалы предоставляет заказчик", exact=False).first)
+    details(customer, r"15\.06\.2027 · 15:00")
+    details(customer, r"Материалы предоставляет заказчик")
     assert textbox(customer, "ID заявки").count() == 0
     capture(customer, screens, "05-estimate", "Смета на работы")
     button(customer, "Согласовать смету")

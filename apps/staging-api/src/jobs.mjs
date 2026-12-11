@@ -93,6 +93,7 @@ function estimateView(estimate) {
     id: estimate.id, jobId: estimate.job_id, version: estimate.version, works: estimate.works,
     total: money(estimate.total_tiyn), commissionRateBps: estimate.rate_bps,
     commission: money(estimate.commission_tiyn),
+    ...(Object.keys(estimate.terms).length && { terms: estimate.terms }),
     masterNet: money(BigInt(estimate.total_tiyn) - BigInt(estimate.commission_tiyn)),
   };
 }
@@ -116,8 +117,16 @@ export async function estimate(db, actor, body, id) {
   const prior = await currentEstimate(db, id);
   const commissionBps = defaultCommissionBps;
   const commission = (total * BigInt(commissionBps) + 5000n) / 10000n;
-  const entry = await first(db, 'INSERT INTO estimates VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [
-    randomUUID(), id, (prior?.version ?? 0) + 1, JSON.stringify(body.works), total, commissionBps, commission,
+  const terms = { ...body.terms };
+  if (terms.materials !== undefined) {
+    terms.materials = terms.materials.trim();
+    check(terms.materials, 400, 'Укажите условия по материалам');
+  }
+  const entry = await first(db, `
+    INSERT INTO estimates (id, job_id, version, works, total_tiyn, rate_bps, commission_tiyn, terms)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *
+  `, [
+    randomUUID(), id, (prior?.version ?? 0) + 1, JSON.stringify(body.works), total, commissionBps, commission, JSON.stringify(terms),
   ]);
   await move(db, id, 'assigned');
   return estimateView(entry);

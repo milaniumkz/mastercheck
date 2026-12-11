@@ -822,6 +822,25 @@ class _StagingHomeState extends State<StagingHome> {
                   subtitle: Text(work['acceptanceCriteria'] as String),
                 ),
             ]),
+            if (agreed['terms'] case final Map terms)
+              _orderFacts('Условия выполнения', [
+                if (terms['workDate'] case final String date)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.calendar_today_outlined),
+                    title: const Text('Дата выполнения'),
+                    subtitle: Text(
+                      '${date.split('-').reversed.join('.')}${terms['workTime'] == null ? '' : ' · ${terms['workTime']} (Павлодар)'}',
+                    ),
+                  ),
+                if (terms['materials'] case final String materials)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: const Text('Материалы'),
+                    subtitle: Text(materials),
+                  ),
+              ]),
             const Text(
                 'Дополнительные работы требуют отдельного согласования.'),
           ],
@@ -893,9 +912,9 @@ class _StagingHomeState extends State<StagingHome> {
                 MaterialPageRoute(
                     builder: (_) => EstimateEditor(
                           service: serviceName(current['categoryId']),
-                          save: (rows) async {
+                          save: (draft) async {
                             await api('$path/estimates',
-                                body: {'jobVersion': version, 'works': rows});
+                                body: {'jobVersion': version, ...draft});
                           },
                         )),
               );
