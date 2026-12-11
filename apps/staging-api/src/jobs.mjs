@@ -241,21 +241,31 @@ export async function reviewOrder(db, actor, body, id) {
   return result;
 }
 
-export async function readChat(db, actor, id) {
+export async function readChat(db, actor, { before, after }, id) {
   const row = await job(db, id, false);
   party(row, actor);
   check(row.specialist_id, 409, 'Чат доступен после назначения мастера');
+  const validCursor = (value) => value === undefined ||
+    (typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n);
+  check(validCursor(before) && validCursor(after) && !(before && after), 400, 'Недействительная страница чата');
   const { rows } = await db.query(`
     SELECT seq, body, created_at, sender_id = $2 AS mine,
            CASE WHEN sender_id = $3 THEN 'customer' ELSE 'specialist' END AS sender_role,
            to_char(created_at AT TIME ZONE 'Asia/Almaty', 'DD.MM.YYYY HH24:MI') AS local_time
     FROM job_chat_messages WHERE job_id = $1
-    ORDER BY seq DESC LIMIT 100
-  `, [id, actor.id, row.customer_id]);
-  return { messages: rows.reverse().map(item => ({
+      AND ($4::bigint IS NULL OR seq < $4)
+      AND ($5::bigint IS NULL OR seq > $5)
+    ORDER BY seq ${after ? 'ASC' : 'DESC'} LIMIT 101
+  `, [id, actor.id, row.customer_id, before ?? null, after ?? null]);
+  const page = rows.slice(0, 100);
+  if (!after) page.reverse();
+  return {
+    hasOlder: !after && rows.length > 100,
+    messages: page.map(item => ({
     id: item.seq, text: item.body, mine: item.mine, createdAt: item.created_at.toISOString(),
-    senderRole: item.sender_role, localTime: item.local_time,
-  })) };
+      senderRole: item.sender_role, localTime: item.local_time,
+    })),
+  };
 }
 
 export async function sendChat(db, actor, body, id) {

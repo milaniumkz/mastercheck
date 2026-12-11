@@ -195,7 +195,7 @@ bind('createJob', Post, '/jobs', 'NewJob', jobs.createJob, command);
 bind('listOrders', Get, '/staging/orders', null, jobs.listOrders, { useQuery: true });
 bind('readJob', Get, '/jobs/:id', null, jobs.readJob);
 bind('deskSummary', Get, '/staging/desk-summary', null, deskSummary);
-bind('readChat', Get, '/staging/jobs/:id/chat', null, jobs.readChat);
+bind('readChat', Get, '/staging/jobs/:id/chat', null, jobs.readChat, { useQuery: true });
 bind('readAssignedSpecialist', Get, '/staging/jobs/:id/specialist', null, jobs.readAssignedSpecialist);
 bind('sendChat', Post, '/staging/jobs/:id/chat', object({
   text: { type: 'string', minLength: 1, maxLength: 2000 },

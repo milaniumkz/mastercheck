@@ -254,8 +254,14 @@ class _StagingHomeState extends State<StagingHome> {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => _OrderChat(
         service: serviceName(order?['categoryId']),
-        initial: (initial['messages'] as List).cast<Json>(),
-        load: () async => (await api(path))['messages'] as List,
+        initial: initial,
+        load: ({before, after}) => api(Uri(
+          path: path,
+          queryParameters: {
+            if (before != null) 'before': before,
+            if (after != null) 'after': after
+          },
+        ).toString()),
         send: (text) async {
           await api(path, body: {'text': text});
           commandKeys.removeWhere((key, _) => key.startsWith('POST $path '));
@@ -1548,8 +1554,8 @@ class _OrderChat extends StatefulWidget {
       required this.send,
       required this.service});
   final String service;
-  final List<Json> initial;
-  final Future<List> Function() load;
+  final Json initial;
+  final Future<Json> Function({String? before, String? after}) load;
   final Future<void> Function(String) send;
 
   @override
@@ -1557,7 +1563,15 @@ class _OrderChat extends StatefulWidget {
 }
 
 class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
-  late List<Json> _messages = widget.initial;
+  late final List<Json> _messages =
+      (widget.initial['messages'] as List).cast<Json>().toList();
+  final _older = <Json>[];
+  late bool _hasOlder = widget.initial['hasOlder'] == true;
+  bool _loadingOlder = false;
+  static const _messageStart = ValueKey('recent-chat-messages');
+  Object? _before() => _older.isEmpty
+      ? (_messages.isEmpty ? null : _messages.first['id'])
+      : _older.last['id'];
   final _message = TextEditingController();
   final _scroll = ScrollController();
   Timer? _poll;
@@ -1611,15 +1625,16 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
     if (_loading) return;
     _loading = true;
     try {
-      final messages = (await widget.load()).cast<Json>();
+      final after = _messages.isEmpty ? null : _messages.last['id'].toString();
+      final page = await widget.load(after: after);
       if (!mounted) return;
-      final changed = messages.length != _messages.length ||
-          (messages.isNotEmpty && messages.last['id'] != _messages.last['id']);
+      final messages = (page['messages'] as List).cast<Json>();
       final nearBottom =
           !_scroll.hasClients || _scroll.position.extentAfter < 80;
-      if (changed || _error == 'Не удалось обновить чат.') {
+      if (messages.isNotEmpty || _error == 'Не удалось обновить чат.') {
         setState(() {
-          _messages = messages;
+          _messages.addAll(messages);
+          if (after == null) _hasOlder = page['hasOlder'] == true;
           if (_error == 'Не удалось обновить чат.') _error = null;
         });
         if (follow || nearBottom) _scrollToLatest();
@@ -1629,6 +1644,28 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
         setState(() => _error = 'Не удалось обновить чат.');
     } finally {
       _loading = false;
+    }
+  }
+
+  Future<void> _loadOlder() async {
+    final before = _before();
+    if (_loadingOlder || !_hasOlder || before == null) return;
+    setState(() => _loadingOlder = true);
+    try {
+      final page = await widget.load(before: before.toString());
+      if (!mounted) return;
+      setState(() {
+        _older.addAll((page['messages'] as List).cast<Json>().reversed);
+        _hasOlder = page['hasOlder'] == true;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось загрузить историю чата.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
     }
   }
 
@@ -1651,9 +1688,55 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
     }
   }
 
+  Widget _bubble(Json message) => Align(
+        alignment: message['mine'] == true
+            ? Alignment.centerRight
+            : Alignment.centerLeft,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 335),
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: message['mine'] == true
+                ? MasterCheckDesign.sage
+                : MasterCheckDesign.warm,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                message['mine'] == true
+                    ? 'Вы'
+                    : switch (message['senderRole']) {
+                        'customer' => 'Заказчик',
+                        'specialist' => 'Мастер',
+                        _ => 'Собеседник',
+                      },
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 3),
+              Text(message['text'] as String),
+              if (message['localTime'] case final String time)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('$time · Павлодар',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Чат заказа'), actions: [
+          if (_hasOlder)
+            IconButton(
+              onPressed: _loadingOlder ? null : _loadOlder,
+              icon: const Icon(Icons.history),
+              tooltip: 'Загрузить более ранние сообщения',
+            ),
           IconButton(
               onPressed: () => _load(manual: true),
               icon: const Icon(Icons.refresh),
@@ -1671,54 +1754,30 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
                     style: Theme.of(context).textTheme.titleMedium),
               ),
             Expanded(
-                child: ListView(
-                    controller: _scroll,
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                  if (_messages.isEmpty) const Text('Сообщений пока нет.'),
-                  for (final message in _messages)
-                    Align(
-                      alignment: message['mine'] == true
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 335),
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: message['mine'] == true
-                              ? MasterCheckDesign.sage
-                              : MasterCheckDesign.warm,
-                          borderRadius: BorderRadius.circular(14),
+                child: CustomScrollView(
+              controller: _scroll,
+              center: _messageStart,
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList.builder(
+                    itemCount: _older.length,
+                    itemBuilder: (_, index) => _bubble(_older[index]),
+                  ),
+                ),
+                SliverPadding(
+                  key: _messageStart,
+                  padding: const EdgeInsets.all(16),
+                  sliver: _messages.isEmpty
+                      ? const SliverToBoxAdapter(
+                          child: Text('Сообщений пока нет.'))
+                      : SliverList.builder(
+                          itemCount: _messages.length,
+                          itemBuilder: (_, index) => _bubble(_messages[index]),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              message['mine'] == true
-                                  ? 'Вы'
-                                  : switch (message['senderRole']) {
-                                      'customer' => 'Заказчик',
-                                      'specialist' => 'Мастер',
-                                      _ => 'Собеседник',
-                                    },
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(message['text'] as String),
-                            if (message['localTime'] case final String time)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text('$time · Павлодар',
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ])),
+                ),
+              ],
+            )),
             if (_error != null) Text(_error!),
             Padding(
                 padding: const EdgeInsets.all(16),
