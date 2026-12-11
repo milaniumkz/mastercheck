@@ -16,6 +16,7 @@ import * as jobs from './jobs.mjs';
 import { deskSummary } from './desk.mjs';
 import * as inspections from './inspections.mjs';
 import * as evidence from './evidence.mjs';
+import * as orderPhotos from './order-photos.mjs';
 import * as disputes from './disputes.mjs';
 import * as refunds from './refunds.mjs';
 import * as finance from './finance.mjs';
@@ -233,6 +234,15 @@ bind('submitReport', Post, '/inspections/:id/reports', 'InspectionReport', inspe
 bind('readReport', Get, '/reports/:id/document', null, inspections.readReport);
 bind('supportQueue', Get, '/staging/support/disputes', null, disputes.supportQueue);
 bind('openDispute', Post, '/jobs/:id/disputes', 'DisputeInput', disputes.openDispute, command);
+const photoUpload = { type: 'string', minLength: 4, maxLength: Math.ceil(evidence.maxImageBytes / 3) * 4 };
+const withPhoto = (schema) => ({
+  ...schema,
+  properties: { ...schema.properties, imageBase64: photoUpload },
+  required: [...schema.required, 'imageBase64'],
+});
+bind('handoverPhoto', Post, '/staging/jobs/:id/handover-photo', withPhoto(components.schemas.Handover), orderPhotos.submitHandoverPhoto, command);
+bind('reportPhoto', Post, '/staging/inspections/:id/report-photo', withPhoto(components.schemas.InspectionReport), orderPhotos.submitReportPhoto, command);
+bind('readOrderPhoto', Get, '/staging/order-photos/:id', null, orderPhotos.readOrderPhoto);
 bind('addEvidence', Post, '/staging/disputes/:id/evidence', object({
   imageBase64: { type: 'string', minLength: 4, maxLength: Math.ceil(evidence.maxImageBytes / 3) * 4 },
 }), evidence.addEvidence, command);
@@ -266,11 +276,11 @@ export async function createApp({ serveFrontends = false } = {}) {
     app.useBodyParser('json', {
       limit: '1400kb',
       type: (request) => request.method === 'POST' &&
-        /^\/staging\/disputes\/[0-9a-f-]{36}\/evidence$/.test(request.url.split('?')[0]) &&
+        /^\/staging\/(?:disputes\/[0-9a-f-]{36}\/evidence|jobs\/[0-9a-f-]{36}\/handover-photo|inspections\/[0-9a-f-]{36}\/report-photo)$/.test(request.url.split('?')[0]) &&
         Boolean(request.is('application/json')),
     });
     app.useBodyParser('json', { limit: '100kb' });
-    app.use('/staging/evidence', (_request, response, next) => {
+    app.use(['/staging/evidence', '/staging/order-photos'], (_request, response, next) => {
       response.setHeader('Cache-Control', 'no-store');
       next();
     });

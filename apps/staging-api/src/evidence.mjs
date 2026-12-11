@@ -19,7 +19,7 @@ async function readableDispute(db, actor, id) {
   return dispute;
 }
 
-async function photoBytes(encoded) {
+export async function photoBytes(encoded) {
   const source = Buffer.from(encoded, 'base64');
   check(source.length <= maxImageBytes && source.toString('base64') === encoded, 400, 'Допустимый размер фотографии — до 1 МБ');
   const jpeg = source[0] === 0xff && source[1] === 0xd8 && source[2] === 0xff;

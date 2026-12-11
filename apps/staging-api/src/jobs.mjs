@@ -32,11 +32,17 @@ export function move(db, id, status) {
 async function jobView(db, row) {
   const estimate = await currentEstimate(db, row.id);
   const payment = await first(db, 'SELECT id FROM payments WHERE job_id = $1', [row.id]);
+  const delivery = await first(db, `
+    SELECT handovers.note, order_photos.id AS photo_id FROM handovers
+    LEFT JOIN order_photos ON order_photos.handover_id = handovers.id
+    WHERE handovers.job_id = $1 ORDER BY handovers.revision DESC LIMIT 1
+  `, [row.id]);
   return {
     id: row.id, version: row.version, status: row.status, title: row.details.summary,
     disputeOpen: row.dispute_open, categoryId: row.category_id,
     ...(estimate && { estimateId: estimate.id }),
     ...(payment && { paymentId: payment.id }),
+    ...(delivery && { handover: { note: delivery.note, photoId: delivery.photo_id } }),
   };
 }
 

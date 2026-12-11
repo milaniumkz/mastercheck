@@ -71,8 +71,9 @@ function form(title, fields, label, submit) {
     wrapper.className = 'field';
     wrapper.textContent = caption;
     const input = document.createElement('input');
-    Object.assign(input, { name, type: type ?? 'text', required: true });
+    Object.assign(input, { name, type: type ?? 'text', required: type !== 'file' });
     input.autocomplete = 'off';
+    if (type === 'file') input.accept = 'image/jpeg,image/png';
     wrapper.append(input);
     card.append(wrapper);
   }
@@ -381,11 +382,21 @@ function operations(id = desk[identity]) {
       send('/staging/inspections/' + encodeURIComponent(data.id) + '/assignment', { version: Number(data.version) }));
     form('Отчёт выезда', [
       ['id', 'ID выезда'], ['version', 'Версия выезда', 'number'], ['result', 'Результат (pass, fail, not_tested)'], ['summary', 'Вывод'],
-    ], 'Сохранить отчёт', (data) => send('/inspections/' + encodeURIComponent(data.id) + '/reports', {
-      inspectionVersion: Number(data.version),
-      checklist: [{ lineId: 'assembly-check', result: data.result, note: data.summary }],
-      summary: data.summary, evidenceIds: [],
-    }));
+      ['photo', 'Фотография выезда', 'file'],
+    ], 'Сохранить отчёт', async (data) => {
+      const id = encodeURIComponent(data.id);
+      const body = {
+        inspectionVersion: Number(data.version),
+        checklist: [{ lineId: 'assembly-check', result: data.result, note: data.summary }],
+        summary: data.summary, evidenceIds: [],
+      };
+      if (!data.photo.size) return send('/inspections/' + id + '/reports', body);
+      if (data.photo.size > 1024 * 1024) throw new Error('Выберите JPEG или PNG размером до 1 МБ');
+      const bytes = new Uint8Array(await data.photo.arrayBuffer());
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return send('/staging/inspections/' + id + '/report-photo', { ...body, imageBase64: btoa(binary) });
+    });
   }
   if (identity === '05') {
     form('Оплата выезда', [

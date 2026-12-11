@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -7,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
 import 'inspection_document.dart';
+import 'order_photo_image.dart'
+    if (dart.library.js_interop) 'order_photo_image_web.dart';
 import 'service_picker.dart';
 import 'mastercheck_design.dart';
 
@@ -41,6 +44,8 @@ class _StagingHomeState extends State<StagingHome> {
   String? visibleOtp;
   final specialistId = TextEditingController();
   final jobId = TextEditingController();
+  final handoverNote = TextEditingController();
+  Uint8List? handoverPhoto;
   final commandKeys = <String, String>{};
   String phone = '+70000000001';
   String? challenge;
@@ -74,6 +79,7 @@ class _StagingHomeState extends State<StagingHome> {
     enteredPhone.dispose();
     specialistId.dispose();
     jobId.dispose();
+    handoverNote.dispose();
     disputeReason.dispose();
     partialAmount.dispose();
     scope.dispose();
@@ -301,6 +307,8 @@ class _StagingHomeState extends State<StagingHome> {
   Future<void> refreshOrder() async {
     final refreshed = await api('/jobs/${jobId.text.trim()}');
     if (order?['id'] != refreshed['id']) {
+      handoverPhoto = null;
+      handoverNote.clear();
       payout = null;
       inspectionQuote = null;
       _orderPage = _OrderPage.order;
@@ -331,7 +339,7 @@ class _StagingHomeState extends State<StagingHome> {
     disputePhotos = (result['items'] as List).cast<Json>();
   }
 
-  Future<void> addDisputePhoto(String id) async {
+  Future<Uint8List?> pickOrderPhoto() async {
     final photo = await ImagePicker().pickImage(
       source: ImageSource.gallery,
       maxWidth: 1280,
@@ -339,14 +347,25 @@ class _StagingHomeState extends State<StagingHome> {
       imageQuality: 75,
       requestFullMetadata: false,
     );
-    if (photo == null) return;
+    if (photo == null) return null;
     if (await photo.length() > 1024 * 1024) {
       throw StateError('Выберите фотографию JPEG или PNG размером до 1 МБ.');
     }
+    return photo.readAsBytes();
+  }
+
+  Future<void> addDisputePhoto(String id) async {
+    final bytes = await pickOrderPhoto();
+    if (bytes == null) return;
     await api('/staging/disputes/$id/evidence', body: {
-      'imageBase64': base64Encode(await photo.readAsBytes()),
+      'imageBase64': base64Encode(bytes),
     });
     await loadDisputePhotos(id);
+  }
+
+  Future<Uint8List> readOrderPhoto(String id) async {
+    final result = await api('/staging/order-photos/$id');
+    return base64Decode(result['imageBase64'] as String);
   }
 
   Future<void> previewDisputePhoto(String id) async {
@@ -465,6 +484,8 @@ class _StagingHomeState extends State<StagingHome> {
 
   Future<void> switchRole() async {
     _showOrderScreen = false;
+    handoverPhoto = null;
+    handoverNote.clear();
     if (!specialist) await refreshApplication();
     specialist = !specialist;
     order = null;
@@ -723,6 +744,15 @@ class _StagingHomeState extends State<StagingHome> {
             _orderFacts('Объём работ', [
               for (final work in works) _workLine(work),
             ]),
+          if (current['handover'] case final Map delivery
+              when state == 'handover') ...[
+            Text(delivery['note'] as String),
+            if (delivery['photoId'] case final String id)
+              _OrderPhoto(
+                  key: ValueKey(id),
+                  load: () => readOrderPhoto(id),
+                  label: 'Фото результата работы'),
+          ],
           if (state == 'handover' && works.isNotEmpty)
             _orderFacts('Что согласовали', [
               for (final work in works)
@@ -805,14 +835,43 @@ class _StagingHomeState extends State<StagingHome> {
               await api('$stagePath/work-start', body: {'version': version});
               await refreshOrder();
             }),
-          if (specialist && state == 'in_progress')
+          if (specialist && state == 'in_progress') ...[
+            field(handoverNote, 'Комментарий к работе'),
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => perform(() async {
+                        final bytes = await pickOrderPhoto();
+                        if (bytes != null) handoverPhoto = bytes;
+                      }),
+              icon: const Icon(Icons.add_a_photo_outlined),
+              label: Text(handoverPhoto == null
+                  ? 'Добавить фото работы'
+                  : 'Заменить фото работы'),
+            ),
+            if (handoverPhoto != null)
+              TextButton(
+                onPressed:
+                    busy ? null : () => setState(() => handoverPhoto = null),
+                child: const Text('Убрать фото работы'),
+              ),
             action('Сдать работу', () async {
-              await api('$path/handovers', body: {
-                'jobVersion': version,
-                'note': 'Учебная сборка завершена'
-              });
+              final photo = handoverPhoto;
+              final note = handoverNote.text.trim();
+              await api(
+                  photo == null
+                      ? '$path/handovers'
+                      : '$stagePath/handover-photo',
+                  body: {
+                    'jobVersion': version,
+                    'note': note.isEmpty ? 'Работа завершена' : note,
+                    if (photo != null) 'imageBase64': base64Encode(photo),
+                  });
+              handoverPhoto = null;
+              handoverNote.clear();
               await refreshOrder();
             }),
+          ],
           if (!specialist &&
               state == 'handover' &&
               agreed != null &&
@@ -969,6 +1028,11 @@ class _StagingHomeState extends State<StagingHome> {
                   ),
               ],
             ),
+            if (report['photoId'] case final String id)
+              _OrderPhoto(
+                  key: ValueKey(id),
+                  load: () => readOrderPhoto(id),
+                  label: 'Фото выезда'),
             Builder(
                 builder: (buttonContext) => OutlinedButton.icon(
                       onPressed: busy
@@ -1224,6 +1288,8 @@ class _StagingHomeState extends State<StagingHome> {
                           enteredPhone.clear();
                           visibleOtp = null;
                           jobId.clear();
+                          handoverPhoto = null;
+                          handoverNote.clear();
                           specialistId.clear();
                           commandKeys.clear();
                         }),
@@ -1354,5 +1420,46 @@ class _OrderChatState extends State<_OrderChat> {
                 )),
           ]),
         ))),
+      );
+}
+
+class _OrderPhoto extends StatefulWidget {
+  const _OrderPhoto({super.key, required this.load, required this.label});
+
+  final Future<Uint8List> Function() load;
+  final String label;
+
+  @override
+  State<_OrderPhoto> createState() => _OrderPhotoState();
+}
+
+class _OrderPhotoState extends State<_OrderPhoto> {
+  late Future<Uint8List> photo = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+        future: photo,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return TextButton(
+              onPressed: () => setState(() => photo = widget.load()),
+              child: const Text('Повторить загрузку фотографии'),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 188,
+                child: orderPhotoImage(snapshot.requireData, widget.label),
+              ),
+            ),
+          );
+        },
       );
 }

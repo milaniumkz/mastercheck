@@ -28,7 +28,19 @@ def button(page, label):
 
 
 def order_page(page, label):
-    page.get_by_role("checkbox", name=label, exact=True).click()
+    page.bring_to_front()
+    target = page.get_by_role("checkbox", name=label, exact=True)
+    viewport = page.viewport_size
+    page.mouse.move(viewport["width"] // 2, viewport["height"] // 2)
+    if target.count() == 0:
+        page.mouse.wheel(0, -3000)
+    for _ in range(12):
+        bounds = target.bounding_box() if target.count() else None
+        if bounds and 0 <= bounds["y"] < viewport["height"] - bounds["height"]:
+            break
+        page.mouse.wheel(0, -300 if bounds and bounds["y"] < 0 else 300)
+        page.wait_for_timeout(100)
+    target.click()
 
 
 def textbox(page, label):
@@ -163,6 +175,10 @@ def deliver_order(customer, specialist, sender, reviewer, specialist_id, screens
     button(customer, "Открыть заявку")
     capture(customer, screens, "07-progress", "Заказ в работе")
     capture(specialist, screens, "28-mastersubmit", "Сдать работу")
+    with specialist.expect_file_chooser() as delivery_photo:
+        button(specialist, "Добавить фото работы")
+    delivery_photo.value.set_files({"name": "work.png", "mimeType": "image/png", "buffer": photo_fixture()})
+    expect(specialist.get_by_role("button", name="Заменить фото работы")).to_be_visible()
     button(specialist, "Сдать работу")
     return job_id, payment_id
 
@@ -223,6 +239,7 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     job_id, _ = deliver_order(customer, specialist, sender, reviewer, approval["specialistId"], screens)
     details(specialist, r"Заявка: ([a-f0-9-]+) · handover")
     button(customer, "Открыть заявку")
+    assert customer.locator('img[alt="Фото результата работы"]').evaluate("(image) => image.decode().then(() => image.naturalWidth)") > 0
     capture(customer, screens, "09-handover", "Проверьте результат")
     button(customer, "Чат заказа")
     type_flutter(customer, re.compile(r"^Сообщение"), "Синтетическое сообщение по заказу")
@@ -280,13 +297,19 @@ def scenario(browser, base, screen_phone=None, screens=None, width=540):
     assignment = staff_action(inspector, "Назначение выезда", "Взять выезд", {
         "ID выезда": visit_id, "Версия выезда": str(funded["version"]),
     })
+    inspector.get_by_label("Фотография выезда").set_input_files(
+        {"name": "visit.png", "mimeType": "image/png", "buffer": photo_fixture()}
+    )
     report = staff_action(inspector, "Отчёт выезда", "Сохранить отчёт", {
         "ID выезда": visit_id, "Версия выезда": str(assignment["version"]),
         "Результат (pass, fail, not_tested)": "pass", "Вывод": "Учебная проверка завершена <контроль> & результат",
     })
     assert report["result"] == "report"
+    assert report["photoId"]
+    assert inspector.request.get(base + "/staging/order-photos/" + report["photoId"]).status == 401
     button(customer, "Открыть заявку")
     order_page(customer, "Отчёт о качестве")
+    assert customer.locator('img[alt="Фото выезда"]').evaluate("(image) => image.decode().then(() => image.naturalWidth)") > 0
     details(customer, r"Учебная проверка завершена")
     details(customer, r"Критерий выполнен")
     with customer.expect_download() as exported:

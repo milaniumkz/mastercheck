@@ -64,7 +64,11 @@ export async function readInspection(db, actor, id) {
     `, [id]);
     return settled ? { lastRefund: inspectionRefundView(settled, settled) } : {};
   }
-  const report = await first(db, 'SELECT * FROM inspection_reports WHERE inspection_id = $1', [row.id]);
+  const report = await first(db, `
+    SELECT inspection_reports.*, order_photos.id AS photo_id FROM inspection_reports
+    LEFT JOIN order_photos ON order_photos.report_id = inspection_reports.id
+    WHERE inspection_id = $1
+  `, [row.id]);
   const refund = await first(db, 'SELECT * FROM inspection_refunds WHERE inspection_id = $1', [row.id]);
   return {
     ...inspectionView(row),
@@ -72,6 +76,7 @@ export async function readInspection(db, actor, id) {
       ...reportView(report),
       summary: report.contents.summary,
       checklist: report.contents.checklist ?? [],
+      photoId: report.photo_id,
     } }),
     ...(refund && { refund: inspectionRefundView(refund, row) }),
   };
