@@ -246,12 +246,15 @@ export async function readChat(db, actor, id) {
   party(row, actor);
   check(row.specialist_id, 409, 'Чат доступен после назначения мастера');
   const { rows } = await db.query(`
-    SELECT seq, body, created_at, sender_id = $2 AS mine
+    SELECT seq, body, created_at, sender_id = $2 AS mine,
+           CASE WHEN sender_id = $3 THEN 'customer' ELSE 'specialist' END AS sender_role,
+           to_char(created_at AT TIME ZONE 'Asia/Almaty', 'DD.MM.YYYY HH24:MI') AS local_time
     FROM job_chat_messages WHERE job_id = $1
     ORDER BY seq DESC LIMIT 100
-  `, [id, actor.id]);
+  `, [id, actor.id, row.customer_id]);
   return { messages: rows.reverse().map(item => ({
     id: item.seq, text: item.body, mine: item.mine, createdAt: item.created_at.toISOString(),
+    senderRole: item.sender_role, localTime: item.local_time,
   })) };
 }
 

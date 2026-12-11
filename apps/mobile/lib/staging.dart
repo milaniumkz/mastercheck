@@ -253,6 +253,7 @@ class _StagingHomeState extends State<StagingHome> {
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => _OrderChat(
+        service: serviceName(order?['categoryId']),
         initial: (initial['messages'] as List).cast<Json>(),
         load: () async => (await api(path))['messages'] as List,
         send: (text) async {
@@ -1542,7 +1543,11 @@ class _StagingHomeState extends State<StagingHome> {
 
 class _OrderChat extends StatefulWidget {
   const _OrderChat(
-      {required this.initial, required this.load, required this.send});
+      {required this.initial,
+      required this.load,
+      required this.send,
+      required this.service});
+  final String service;
   final List<Json> initial;
   final Future<List> Function() load;
   final Future<void> Function(String) send;
@@ -1659,6 +1664,12 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
                 child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Column(children: [
+            if (widget.service.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Text(widget.service,
+                    style: Theme.of(context).textTheme.titleMedium),
+              ),
             Expanded(
                 child: ListView(
                     controller: _scroll,
@@ -1680,7 +1691,31 @@ class _OrderChatState extends State<_OrderChat> with WidgetsBindingObserver {
                               : MasterCheckDesign.warm,
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Text(message['text'] as String),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              message['mine'] == true
+                                  ? 'Вы'
+                                  : switch (message['senderRole']) {
+                                      'customer' => 'Заказчик',
+                                      'specialist' => 'Мастер',
+                                      _ => 'Собеседник',
+                                    },
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(message['text'] as String),
+                            if (message['localTime'] case final String time)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text('$time · Павлодар',
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                 ])),
