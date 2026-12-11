@@ -1,0 +1,25 @@
+{
+  "name": "mastercheck-staging-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "migrate": "node src/migrate.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "google-auth-library": "10.5.0",
+    "pg": "^8.16.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "sharp": "0.34.5"
+  }
+}

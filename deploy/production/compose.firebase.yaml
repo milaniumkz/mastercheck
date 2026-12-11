@@ -1,0 +1,11 @@
+services:
+  app:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/mastercheck/firebase-service-account.json
+    volumes:
+      - type: bind
+        source: /etc/mastercheck/firebase-service-account.json
+        target: /run/mastercheck/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false

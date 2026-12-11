@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "874577942625",
+    "project_id": "milanium-mastercheck",
+    "storage_bucket": "milanium-mastercheck.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:874577942625:android:3cfe23284738346e27f220",
+        "android_client_info": {
+          "package_name": "kz.milanium.mastercheck"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAZsbZMEeMHog6HHGsDGeAPunAQrHEF9tE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

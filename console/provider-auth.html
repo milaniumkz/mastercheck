@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>МастерЧек · Вход сотрудника</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./provider-auth.mjs"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a href="./provider-auth.html" class="brand"><img src="./approved/logo.svg" class="logo" alt="">
+      <span>МастерЧек<small>Кабинет сотрудника</small></span>
+    </a>
+    <nav aria-label="Разделы кабинета"><button aria-current="page">Настройки</button></nav>
+    <div class="side-meta">Павлодар · Казахстан</div>
+  </aside>
+  <div class="main">
+   <header class="toolbar"><span>Кабинет сотрудника</span></header>
+   <main class="provider-content">
+    <header class="approved-intro"><p class="kicker">Управление · каналы</p><h1>Комиссия и каналы</h1></header>
+    <div class="provider-login">
+    <h2>Вход сотрудника</h2>
+    <form class="card" id="send">
+      <label class="field">Мобильный номер<input name="phone" type="tel" autocomplete="tel" placeholder="+7XXXXXXXXXX" required></label>
+      <button class="action">Получить код в WhatsApp</button>
+    </form>
+    <form class="card" id="verify" hidden>
+      <label class="field">Код из WhatsApp<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <button class="action">Войти</button>
+    </form>
+    <p role="status" id="status"></p></div>
+    <div class="provider-grid">
+    <section class="card">
+      <h2>Подключение провайдеров</h2>
+      <p><a href="https://business.facebook.com/wa/manage/">Открыть WhatsApp Manager</a></p>
+      <p>QR появляется в официальном подключении, если для вашего номера доступен этот способ.</p>
+      <p><a href="https://kaspi.kz/pay">Открыть Kaspi Pay</a></p>
+      <p>Вход кассира и ввод SMS-кода выполняются в Kaspi Pay. Для оплаты из МастерЧека требуется доступ к интеграции кассы.</p>
+      <button class="action" id="check-whatsapp" hidden>Проверить номер и шаблон WhatsApp</button>
+      <p role="status" id="connection-status"></p>
+      <button class="action" id="check-incidents" hidden>Проверить сбои доставки кода</button>
+      <p role="status" id="incident-status"></p>
+    </section>
+    <section class="card">
+      <h2>Уведомления кабинета</h2>
+      <button type="button" id="enable-push" class="action" hidden>Включить уведомления</button>
+      <button type="button" id="logout" hidden>Выйти</button>
+      <p role="status" id="push-status"></p>
+    </section>
+    </div>
+   </main>
+  </div>
+</div>
+</body>
+</html>

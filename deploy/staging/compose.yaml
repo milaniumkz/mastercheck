@@ -1,0 +1,39 @@
+services:
+  postgres:
+    restart: unless-stopped
+    image: postgres@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      POSTGRES_DB: mastercheck
+      POSTGRES_USER: mastercheck
+      POSTGRES_PASSWORD: "${MASTERCHECK_DB_PASSWORD:?Set MASTERCHECK_DB_PASSWORD in the local staging environment file}"
+    volumes:
+      - staging_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mastercheck", "-d", "mastercheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  app:
+    init: true
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: deploy/staging/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MASTERCHECK_STAGE: synthetic
+      MASTERCHECK_SCREEN_OTP_SECRET: "${MASTERCHECK_SCREEN_OTP_SECRET:-}"
+      MASTERCHECK_API_BIND: 0.0.0.0
+      MASTERCHECK_API_PORT: 8790
+      DATABASE_URL: "postgresql://mastercheck:${MASTERCHECK_DB_PASSWORD}@postgres:5432/mastercheck"
+    ports:
+      - "127.0.0.1:${MASTERCHECK_HOST_PORT:-8790}:8790"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  staging_data:

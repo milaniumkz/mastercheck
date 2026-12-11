@@ -5,10 +5,26 @@ publish_to: none
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:
+  firebase_core: ^5.1.0
+  firebase_messaging: ^17.0.1
   flutter:
     sdk: flutter
+  http: ^1.6.0
+  image_picker: ^1.2.3
+  share_plus: ^11.1.0
+  web: ^1.1.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - assets/approved/
+  fonts:
+    - family: MasterCheck Sans
+      fonts:
+        - asset: assets/approved/sans.ttf
+          weight: 400
+        - asset: assets/approved/bold.ttf
+          weight: 700
